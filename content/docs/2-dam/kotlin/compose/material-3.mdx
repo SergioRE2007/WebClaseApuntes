@@ -1,6 +1,6 @@
 ---
 title: Material 3
-description: "El tema de la app (colores, tipografía, color dinámico y modo oscuro), Scaffold y su innerPadding, TopAppBar con sus slots, iconos, botones flotantes, Card, indicadores de carga y la barra inferior NavigationBar."
+description: "El tema de la app (colores, tipografía, color dinámico y modo oscuro), Scaffold y su innerPadding, TopAppBar con sus slots, iconos, botones (flotantes, de texto y de icono), Card, indicadores de carga y la barra inferior NavigationBar."
 icon: Palette
 ---
 
@@ -68,14 +68,51 @@ Desde cualquier composable de dentro se leen los valores del tema con `MaterialT
 Text(text = name, style = MaterialTheme.typography.headlineLarge)   // 09/11
 ```
 
-<NoDadoEnClase inline /> Igual que `MaterialTheme.typography`, existe `MaterialTheme.colorScheme` para usar los colores del tema (`MaterialTheme.colorScheme.primary`...) en vez de poner colores a mano; así funcionan solos el modo oscuro y el color dinámico. Este último no salió en clase.
+Igual que `MaterialTheme.typography`, existe **`MaterialTheme.colorScheme`** para usar los colores del tema en vez de poner colores a mano; así funcionan solos el modo oscuro y el color dinámico. Salió el 23/11 en el login: `colorScheme.error` para el mensaje de error y `colorScheme.onPrimary` para la rueda de carga que va dentro del botón (`onPrimary` es el color de lo que se pinta encima de `primary`).
 
-<NoSeVio titulo="El modo oscuro guardado en el tema">
-  El 18/11 se guardó el modo oscuro con DataStore y se abrió `Theme.kt`, pero las capturas terminan antes de ver cómo llega el valor guardado al tema (18/11).
+### Cómo llega el modo oscuro al tema
+
+<DeClase fecha="18/11, 23/11" proyecto="ToDoOfflineFirst" />
+
+El 18/11 se guardó el modo oscuro con DataStore, pero al acabar la clase `MainActivity` llamaba a `ToDoOfflineFirstTheme { ... }` **sin argumentos**. Con el `Switch` encendido, la pantalla seguía en claro: el valor se guardaba y nadie se lo pasaba al tema.
+
+El 23/11, al depurar, se ve que `MainActivity` ya lo recoge:
+
+```kotlin title="MainActivity.kt (fragmento, 23/11)"
+private val viewModel: AppViewModel by viewModels()
+override fun onCreate(savedInstanceState: Bundle?) {
+    var darkTheme by mutableStateOf(
+        false
+    )
+    val splashScreen = installSplashScreen()
+    super.onCreate(savedInstanceState)
+    splashScreen.setKeepOnScreenCondition { viewModel.appState.value.shouldKeepSplash() }
+    lifecycleScope.launch {
+        repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewModel.appState.collect {
+                when(it) {
+                    is AppUiState.Loaded -> {
+                        darkTheme = it.darkMode
+                    }
+                    AppUiState.Loading -> {}
+                }
+            }
+        }
+    }
+    enableEdgeToEdge()
+```
+
+- El valor guardado llega en `AppUiState.Loaded` y se copia en `darkTheme`, que es un estado de Compose.
+- `repeatOnLifecycle(STARTED)` recoge el flujo solo mientras la Activity está a la vista.
+- El tema de ese día se llama `AppTheme`, no `ToDoOfflineFirstTheme` como el 18/11.
+- `var darkTheme by mutableStateOf(...)` está en `onCreate`, fuera de la composición. Funciona porque las lambdas lo capturan, pero al girar vuelve a empezar en `false` hasta que se recoge el valor del ViewModel.
+
+<NoSeVio titulo="La línea de AppTheme">
+  Después sigue `setContent { AppTheme(`, y lo que recibe `AppTheme` no se ve. Tampoco se ven `AppViewModel` ni `AppUiState` (23/11).
 </NoSeVio>
 
 <NoDadoEnClase titulo="Pasar el modo oscuro al tema">
-  La forma estándar: en `MainActivity`, se lee el ajuste y se pasa como `darkTheme`. El ViewModel de ajustes y el DataStore son del [bloque de datos](/docs/2-dam/kotlin/datos/datastore).
+  Una forma estándar y más corta: se lee el ajuste dentro de `setContent` y se pasa como `darkTheme`. El ViewModel de ajustes y el DataStore son del [bloque de datos](/docs/2-dam/kotlin/datos/datastore).
 </NoDadoEnClase>
 
 ```kotlin title="MainActivity.kt"
@@ -105,21 +142,21 @@ Scaffold(
     modifier = modifier.fillMaxSize(),
     floatingActionButton = {
         FloatingActionButton(onClick = toCreate) {
-            Icon(painterResource(id = R.drawable.add_24px), contentDescription = "Create")
+            Icon(painterResource(R.drawable.add_24px), contentDescription = "Create")
         }
     }
 ) { innerPadding ->
     val modifier = Modifier
-        .consumeWindowInsets(paddingValues = innerPadding)
-        .padding(paddingValues = innerPadding)
+        .consumeWindowInsets(innerPadding)
+        .padding(innerPadding)
     LazyColumn(modifier = modifier) {
         // ...
     }
 }
 ```
 
-- El icono se lee <Dudoso nota="Otra captura lee `add_24dp`.">`add_24px`</Dudoso>.
-- El final de las líneas `consumeWindowInsets(...).padding(...)` sale cortado en varias capturas <Dudoso />.
+- El final de la línea `consumeWindowInsets(...).padding(...)` sale cortado <Dudoso nota="Se lee `.padding(inner`, compatible con `innerPadding`." />.
+- Android Studio pinta en gris el nombre de algunos parámetros (`id =`, `paddingValues =`). Son pistas del editor: no están escritas, aunque escribirlas también compila.
 
 ### El `innerPadding`
 
@@ -205,7 +242,7 @@ Hay tres formas de tener un icono, y en clase salieron dos:
 Icon(painterResource(id = R.drawable.add_24px), contentDescription = "Create")
 ```
 
-Un archivo XML vectorial en `res/drawable` (en Android Studio: clic derecho en `res` → New → Vector Asset). Es lo que se usó en la TipCalculator (`icon_calculate_24`) y en la ToDoApp. El nombre se lee <Dudoso nota="Otra captura lee `add_24dp`.">`add_24px`</Dudoso>.
+Un archivo XML vectorial en `res/drawable` (en Android Studio: clic derecho en `res` → New → Vector Asset). Es lo que se usó en la TipCalculator (`icon_calculate_24`) y en la ToDoApp (`add_24px`).
 
   </Tab>
   <Tab value="ImageVector en código">
@@ -215,6 +252,8 @@ Icon(imageVector = settings, contentDescription = "Ajustes")
 ```
 
 El 18/11, los iconos `settings` y `arrow_back` eran **propiedades de Kotlin** en `core/ui/icon/settings.kt`, construidas con `ImageVector.Builder` y `path(...)` (con `SolidColor`, `StrokeCap`, `StrokeJoin` y `PathFillType`), y guardadas en una variable privada `_settings` para crearlas una sola vez. Es código generado por herramientas que convierten un SVG; las coordenadas del dibujo salen cortadas en las capturas y no importan.
+
+El 27/11 se añadió otro, `camera`, en `core/ui/icon/camera.kt`, con `package com.example.test`. Compila, pero al pegar un icono generado conviene cambiar el `package` por el de su carpeta.
 
   </Tab>
   <Tab value="Icons de Material">
@@ -268,11 +307,37 @@ ExtendedFloatingActionButton(
 - **`Card`**: un contenedor con fondo y esquinas redondeadas para agrupar la información de un elemento (cada tarea, cada pokémon). Para que responda al toque, `Modifier.clickable` (ver [Modifier](/docs/2-dam/kotlin/compose/modifier#clickable)). La `TaskCard` completa está en [Composables y layouts](/docs/2-dam/kotlin/compose/composables-y-layouts#componer-composables).
 - **`Button`**: el botón principal, relleno con el color del tema. Con `enabled` se desactiva.
 - **`TextField`** y **`OutlinedTextField`**: campo relleno o con borde. Ver [Estado y recomposición](/docs/2-dam/kotlin/compose/estado-y-recomposicion#campos-de-texto-textfield-y-textfieldstate).
-- **`Switch`** y **`Slider`**: componentes controlados, en la misma página.
+- **`OutlinedSecureTextField`** (23/11): el campo para contraseñas. En la [misma página](/docs/2-dam/kotlin/compose/estado-y-recomposicion#contraseñas-líneas-y-campos-con-error).
+- **`Switch`** y **`Slider`**: componentes controlados, también allí.
+
+### `TextButton` y `FilledIconButton`
+
+<DeClase fecha="23/11, 27/11, 30/11" proyecto="ToDoOfflineFirst" rama="login" />
+
+```kotlin
+// LoginScreen.kt (23/11)
+TextButton(
+    onClick = onRegisterClick,
+    enabled = !isLoggingIn
+) {
+    Text("Don't have an account? Register")
+}
+
+// TaskCameraScreen.kt (30/11)
+FilledIconButton(
+    onClick = viewModel::takePhoto,
+    modifier = Modifier.size(64.dp)
+) {
+    Icon(camera, contentDescription = "Camera")
+}
+```
+
+- **`TextButton`** es un botón sin fondo, para acciones secundarias. Aquí, ir al registro.
+- **`FilledIconButton`** es un `IconButton` con fondo relleno. En clase es el botón de hacer la foto. El 27/11 se empezó con un `Button`, se cambió por este y su `onClick` era `{}`; el 30/11 ya llama a `takePhoto`. La pantalla está en [CameraX](/docs/2-dam/kotlin/multimedia/camerax) y la foto, en [Tomar una foto](/docs/2-dam/kotlin/multimedia/tomar-foto).
 
 ## Indicadores de carga
 
-<DeClase fecha="23/10, 09/11" proyecto="ToDoApp y PokeApp2627" />
+<DeClase fecha="23/10, 09/11, 23/11" proyecto="ToDoApp, PokeApp2627 y ToDoOfflineFirst" />
 
 ```kotlin
 if (isLoading) {
@@ -288,12 +353,34 @@ CircularProgressIndicator(progress = { 0.7f })   // el 70 %
 
 En clase se empezó a escribir un `modifier = Modifier....` dentro <Dudoso nota="Se estaba escribiendo `modifier = Modifier.` (min. 35:08), pero no se ve cómo se terminó." />, sin que se vea cómo acaba.
 
+El 23/11 la rueda va **dentro del botón** de entrar, en lugar del texto, mientras se espera la respuesta:
+
+```kotlin title="LoginScreen.kt"
+Button(
+    onClick = onLoginClick,
+    modifier = Modifier.fillMaxWidth(),
+    enabled = !isLoggingIn && passwordState.text.isNotBlank() && emailState.text.isNotBlank()
+) {
+    if (isLoggingIn) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(24.dp),
+            color = MaterialTheme.colorScheme.onPrimary,
+            strokeWidth = 2.dp
+        )
+    } else {
+        Text("Login")
+    }
+}
+```
+
+Con `size` y `strokeWidth` (el grosor) se hace más pequeña para que quepa en el botón.
+
 El 13/11 se miró en la documentación de Material 3 el **Loading indicator** y el **Contained loading indicator** de *Material 3 Expressive*, la versión más nueva de Material. Fue solo teoría: no se escribió código.
 
 ## Barra inferior: `NavigationBar` <NoDadoEnClase inline />
 
 <NoDadoEnClase>
-  La barra de navegación inferior no salió en ninguna clase de Android. Aquí tienes cómo se pinta; cómo se conecta con la navegación (`popUpTo`, `saveState`...) está en [Navegación del proyecto](/docs/2-dam/kotlin/para-el-proyecto/navegacion-del-proyecto).
+  La barra de navegación inferior no salió en ninguna clase de Android. Aquí tienes cómo se pinta; cómo se conecta con la navegación (`saveState`, `launchSingleTop`...) está en [Navegación del proyecto](/docs/2-dam/kotlin/para-el-proyecto/navegacion-del-proyecto). `popUpTo` sí se dio, el 23/11, pero para salir del login.
 </NoDadoEnClase>
 
 Una **`NavigationBar`** lleva un **`NavigationBarItem`** por pestaña, con su icono, su texto y si está seleccionada. Como cualquier componente controlado, **no guarda cuál está seleccionada**: se lo dices tú y te avisa al pulsar.
@@ -343,7 +430,7 @@ Se pone en el slot `bottomBar` del `Scaffold`: `bottomBar = { BarraInferior(sele
 }`}
 />
 
-<Quiz titulo="Test: Material 3" descripcion="7 preguntas">
+<Quiz titulo="Test: Material 3" descripcion="9 preguntas">
   <Pregunta enunciado="¿Qué pasa si no aplicas el `innerPadding` del `Scaffold` al contenido?" explicacion="El contenido se pinta desde el borde de la pantalla y queda debajo de la barra de estado, de la `TopAppBar` y de la barra inferior.">
     <Opcion>No compila.</Opcion>
     <Opcion correcta>El contenido queda tapado por las barras.</Opcion>
@@ -381,6 +468,18 @@ Se pone en el slot `bottomBar` del `Scaffold`: `bottomBar = { BarraInferior(sele
     <Opcion correcta>`ExtendedFloatingActionButton`</Opcion>
     <Opcion>`SmallFloatingActionButton`</Opcion>
   </Pregunta>
+  <Pregunta enunciado="El 18/11, con el modo oscuro guardado y el `Switch` encendido, la pantalla seguía en claro. ¿Por qué?" explicacion="`MainActivity` llamaba al tema sin argumentos, así que `darkTheme` valía lo del sistema y el valor guardado no llegaba.">
+    <Opcion>Porque DataStore no guarda booleanos.</Opcion>
+    <Opcion correcta>Porque el tema se llamaba sin argumentos y no recibía el valor guardado.</Opcion>
+    <Opcion>Porque faltaba `dynamicColor = true`.</Opcion>
+    <Opcion>Porque el `Switch` no estaba conectado al ViewModel.</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="¿Con qué color del tema se pintó el mensaje de error del login (23/11)?" explicacion="`MaterialTheme.colorScheme.error`. `onPrimary` se usó para la rueda que va dentro del botón.">
+    <Opcion>`MaterialTheme.colorScheme.onPrimary`</Opcion>
+    <Opcion>`Color.Red`</Opcion>
+    <Opcion correcta>`MaterialTheme.colorScheme.error`</Opcion>
+    <Opcion>`MaterialTheme.typography.headlineMedium`</Opcion>
+  </Pregunta>
 </Quiz>
 
 <Flashcards titulo="Repaso: Material 3">
@@ -391,6 +490,8 @@ Se pone en el slot `bottomBar` del `Scaffold`: `bottomBar = { BarraInferior(sele
   <Tarjeta frente="`consumeWindowInsets(innerPadding)`">Avisa a lo de dentro de que ese espacio ya está cubierto, para que no se sume dos veces.</Tarjeta>
   <Tarjeta frente="Slots de `TopAppBar`">`title`, `navigationIcon` (izquierda) y `actions` (derecha).</Tarjeta>
   <Tarjeta frente="`CircularProgressIndicator()` sin parámetros">Gira sin fin: carga de duración desconocida. Con `progress = { 0.5f }` enseña el avance.</Tarjeta>
+  <Tarjeta frente="`TextButton` y `FilledIconButton`">Botón sin fondo para acciones secundarias; botón de icono con fondo relleno.</Tarjeta>
+  <Tarjeta frente="`MaterialTheme.colorScheme`">Los colores del tema: `primary`, `onPrimary`, `error`... Mejor que colores a mano.</Tarjeta>
 </Flashcards>
 
 ## Ejercicios

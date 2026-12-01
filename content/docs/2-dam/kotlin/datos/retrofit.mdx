@@ -96,24 +96,47 @@ El 09/11 se añade la carpeta `local` y las clases remotas se renombran (`Pokemo
 
 ## Las dependencias
 
-En el log de Gradle del 26/10 salen **Retrofit 3.0.0** y **converter-gson 3.0.0**, que trae **Gson 2.13.1** <Dudoso nota="En la página de GitHub de Gson se leyó 2.15.0 como última versión." />. El paquete de Retrofit sigue siendo `retrofit2` (`retrofit2.Retrofit`, `retrofit2.Response`…), aunque la versión sea la 3.
+En el log de Gradle del 26/10 salen **Retrofit 3.0.0** y **converter-gson 3.0.0**, que trae **Gson 2.13.1**. El paquete de Retrofit sigue siendo `retrofit2` (`retrofit2.Retrofit`, `retrofit2.Response`…), aunque la versión sea la 3.
 
-<NoSeVio titulo="El build.gradle.kts del 26/10">
-  No se ve el archivo de Gradle con las dependencias de Retrofit.
-</NoSeVio>
+El archivo de Gradle del 26/10 no se abre, pero las líneas de la PokeApp2627 se ven el 16/11:
 
-<NoDadoEnClase titulo="Las líneas de Gradle">
+<DeClase fecha="16/11" proyecto="PokeApp2627" />
 
-```kotlin title="app/build.gradle.kts"
+```kotlin title="app/build.gradle.kts (fragmento)"
 dependencies {
+    // Retrofit
     implementation("com.squareup.retrofit2:retrofit:3.0.0")
     implementation("com.squareup.retrofit2:converter-gson:3.0.0")
 }
 ```
 
-  Es mejor pasarlas a `libs.versions.toml`, como se hizo el 13/11 con Hilt. `converter-gson` ya trae Gson, así que no hace falta añadirlo aparte.
+`converter-gson` ya trae Gson, así que no hace falta añadirlo aparte. Es mejor pasarlas a `libs.versions.toml`, como se hizo el 13/11 con Hilt: en ToDoOfflineFirst, el 27/11, Retrofit ya va por el catálogo.
 
-</NoDadoEnClase>
+## El orden en que se construyó
+
+<DeClase fecha="26/10" proyecto="PokeApp2627" nota="13:18 a 14:26" />
+
+En clase se fue de abajo arriba, compilando antes de escribir la lógica:
+
+1. El modelo `Pokemon`.
+2. `PokeApi`, con los DTO **en el mismo archivo** y devolviendo el DTO directamente, sin `Response`.
+3. `NetworkModule`. Primero no compilaba porque le faltaban el tipo de retorno (`: PokeApi`) y el `return`.
+4. `PokemonRepository` y su implementación, con `TODO()`.
+5. La fuente de datos, también con `TODO()`. La interfaz se llamó primero `PokemonRemoteDataSource` y pasó a `PokemonDataSource`.
+6. `@Inject constructor`, `PokeApplication` y `MainActivity` con Hilt, y se **compila** (13:55) con las funciones en `TODO()`, para comprobar que la configuración está bien.
+7. Se rellenan las funciones. Al ir a comprobar si la petición fue bien, la interfaz pasa a `Response<T>` (13:59), y los DTO se mueven a `PokemonApiModels.kt` (14:09).
+8. `AppModule` con el `@Binds` y, por último, el manifest.
+
+```kotlin title="PokeApi.kt, primera versión (hasta las 13:59)"
+interface PokeApi {
+
+    @GET("/pokemon")
+    suspend fun readAllPokemon(): PokemonListResult
+
+    @GET("/pokemon/{id}")
+    suspend fun readPokemonById(@Path("id") id:Int): PokemonResult
+}
+```
 
 ## 1. La interfaz de la API
 
@@ -125,16 +148,16 @@ interface PokeApi {
     suspend fun readAllPokemon(): Response<PokemonListResult>
 
     @GET("pokemon/{name}")
-    suspend fun readPokemonByName(@Path(value = "name") name: String): Response<PokemonResult>
+    suspend fun readPokemonByName(@Path("name") name: String): Response<PokemonResult>
 
     @GET("pokemon/{id}")
-    suspend fun readPokemonById(@Path(value = "id") id: Int): Response<PokemonResult>
+    suspend fun readPokemonById(@Path("id") id: Int): Response<PokemonResult>
 }
 ```
 
 - Es una `interface`: **no la implementas tú**. Retrofit crea la implementación con `retrofit.create(PokeApi::class.java)`.
 - Las funciones son `suspend`: Retrofit hace la petición sin bloquear el hilo principal, así que se pueden llamar desde `viewModelScope.launch` (ver [Corrutinas](/docs/2-dam/kotlin/datos/corrutinas)).
-- `@Path(value = "name")` sustituye `{name}` por el valor del parámetro: `readPokemonByName("pikachu")` pide `pokemon/pikachu`.
+- `@Path("name")` sustituye `{name}` por el valor del parámetro: `readPokemonByName("pikachu")` pide `pokemon/pikachu`.
 - `readPokemonById` está en la interfaz, pero en lo que se ve en clase no se llega a usar.
 
 ### `Response<T>`
@@ -152,7 +175,7 @@ El tooltip del IDE avisa de que `body()` es `@Nullable`, y por eso en clase se e
 ### La `baseUrl` y la barra final
 
 <Comparar titulo="Rutas y baseUrl">
-  <Lado tipo="evitar" titulo="Como se leyó el 26/10">
+  <Lado tipo="evitar" titulo="Como se escribió el 26/10">
 
 ```kotlin
 .baseUrl("https://pokeapi.co/api/v2")
@@ -164,7 +187,7 @@ suspend fun readAllPokemon(): Response<PokemonListResult>
 La `baseUrl` sin `/` final hace que Retrofit lance una excepción, y una ruta que empieza por `/` se come el `/api/v2`. En clase todavía no se había ejecutado.
 
   </Lado>
-  <Lado tipo="bien" titulo="Como queda el 09/11">
+  <Lado tipo="bien" titulo="Como tiene que ser">
 
 ```kotlin
 .baseUrl("https://pokeapi.co/api/v2/")
@@ -173,12 +196,12 @@ La `baseUrl` sin `/` final hace que Retrofit lance una excepción, y una ruta qu
 suspend fun readAllPokemon(): Response<PokemonListResult>
 ```
 
-La `baseUrl` acaba en `/` y las rutas **no** empiezan por `/`.
+La `baseUrl` acaba en `/` y las rutas **no** empiezan por `/`. Las rutas ya salen así el 09/11.
 
   </Lado>
 </Comparar>
 
-La lectura del 26/10 es <Dudoso nota="El resumen de clase lo corrige porque Retrofit exige la barra final; así salen las rutas el 09/11.">la `baseUrl` sin barra final</Dudoso>. Prueba las cuatro combinaciones:
+El 26/10 se escribió así, sin barra final: se lee en cuatro capturas. La `baseUrl` de la PokeApp del 09/11 no se ve, y la barra final de esta página es deducida, porque Retrofit la exige. En ToDoOfflineFirst (23/11) la `baseUrl` sí se ve acabada en `/`. Prueba las cuatro combinaciones:
 
 <ConstructorUrlRetrofit />
 
@@ -243,7 +266,7 @@ fun PokemonResult.toModel() = Pokemon(
   </Lado>
 </Comparar>
 
-El modelo del 26/10 es `data class Pokemon(val id: Int, val name: String, val pokemonImageUrl: String)`. Para que compile el `toModel()` del 09/11, `pokemonImageUrl` tiene que ser `String?`, pero esa versión del modelo no se ve en las capturas.
+El modelo del 26/10 es `data class Pokemon(val id: Int, val name: String, val pokemonImageUrl: String)`. Para que compile el `toModel()` del 09/11, `pokemonImageUrl` tiene que ser `String?`. El archivo con esa versión no se abre, pero el 16/11 la ayuda de parámetros del IDE enseña `pokemonImageUrl: String?`.
 
 ## 3. El DataSource
 
@@ -314,7 +337,7 @@ interface PokemonRemoteDataSource {
   </Paso>
 </Recorrido>
 
-- El 26/10 la rama `else` de `readAllPokemon()` solo tiene el comentario `// Mostrar un error!`: no se ve cómo se informa del error.
+- El 26/10 la rama `else` de `readAllPokemon()` solo tiene el comentario `// Mostrar un errror!` (con esa errata): no se ve cómo se informa del error.
 - Por el camino salió el error de tipos *expected Pokemon, actual PokemonListItemResult*: se intentaba meter en la lista el elemento del listado en vez del pokémon del detalle.
 
 ### `!!` en las respuestas
@@ -355,7 +378,7 @@ Se comprueba que el cuerpo no sea `null` sin forzarlo. Si la API falla, se lanza
   </Lado>
 </Comparar>
 
-Cómo se rellena un estado de error en el ViewModel no se vio en clase: está en [Room como fuente de verdad](/docs/2-dam/kotlin/para-el-proyecto/offline-first).
+En la PokeApp no se vio cómo enseñar el error. El 23/11 sí se rellenó un estado `Error` en el ViewModel del login ([Login y sesión](/docs/2-dam/kotlin/arquitectura/login-y-sesion)); para una lista que lee de la red, mira [Room como fuente de verdad](/docs/2-dam/kotlin/para-el-proyecto/offline-first).
 
 ## 4. El repositorio
 
@@ -409,7 +432,7 @@ class NetworkModule {
     `@Provides` le dice a Hilt: "cuando alguien pida una `PokeApi`, ejecuta esta función". Con `@Singleton` solo se ejecuta una vez.
   </Paso>
   <Paso lineas="7-8" titulo="La baseUrl">
-    El `Builder` empieza por la `baseUrl`, que tiene que acabar en `/`.
+    El `Builder` empieza por la `baseUrl`, que tiene que acabar en `/`. La barra es deducida: el 26/10 se escribió sin ella y la del 09/11 no se ve.
   </Paso>
   <Paso lineas="9" titulo="Gson">
     `GsonConverterFactory.create()` le dice a Retrofit que convierta el JSON con Gson.
@@ -433,12 +456,10 @@ Se llama `provideHttpClient`, pero no devuelve un cliente HTTP, sino la API. El 
   </Lado>
   <Lado tipo="bien">
 
-<NoDadoEnClase inline />
-
 ```kotlin
 @Module
 @InstallIn(SingletonComponent::class)
-object NetworkModule {
+class NetworkModule {
     @Provides
     @Singleton
     fun provideRetrofit(): Retrofit = Retrofit.Builder()
@@ -453,7 +474,7 @@ object NetworkModule {
 }
 ```
 
-Cada función crea una cosa y se llama como lo que crea. Con `object` no hace falta crear instancias del módulo.
+Cada función crea una cosa y se llama como lo que crea. Es lo que se hizo en clase el 23/11 en ToDoOfflineFirst, con `provideRetrofit()` y otra función para la API; aquí está aplicado a la PokeApp. El `NetworkModule` de ese día, y el del 25/11 con un `provideHttpClient()` que sí devuelve un cliente, están en [OkHttp y el token](/docs/2-dam/kotlin/datos/okhttp-y-token).
 
   </Lado>
 </Comparar>
@@ -475,9 +496,44 @@ interface AppModule {
 ```
 
 - Son dos de los tres `@Binds` del final del 09/11. El tercero, el de la fuente local, está en [Offline-first](/docs/2-dam/kotlin/datos/offline-first). El 26/10 solo se ve el primero, con los nombres de entonces (`PokemonRemoteDataSource` atado a `PokemonDataSource`).
-- El 26/10 se lee <Dudoso nota="Con el import jakarta.inject.Singleton, en 3 capturas. Lo correcto, y lo que sale en las clases siguientes, es SingletonComponent::class.">`@InstallIn(Singleton::class)`</Dudoso> en este módulo.
+- El 26/10 este módulo se escribió con `@InstallIn(Singleton::class)`, un fallo que no se corrigió ese día (está justo debajo).
 - Al compilar se ven las tareas de KSP y Hilt (`kspDebugKotlin`, `hiltJavaCompileDebug`) y, en `build/generated/ksp`, las clases `..._Factory.java` que genera Dagger para cada `@Inject constructor`.
 - `@Provides` frente a `@Binds`, y Hilt en general, están en [Módulos de Hilt](/docs/2-dam/kotlin/arquitectura/hilt-modulos).
+
+<Comparar titulo="El componente de @InstallIn">
+  <Lado tipo="evitar" titulo="Como se escribió el 26/10">
+
+```kotlin
+import jakarta.inject.Singleton
+
+@Module
+@InstallIn(Singleton::class)
+interface AppModule {
+    @Binds
+    @Singleton
+    fun bindsPokemonRemoteDataSource(ds: PokemonRemoteDataSource): PokemonDataSource
+}
+```
+
+`Singleton` es el *scope*, no un componente de Hilt. El IDE no lo marca en rojo: el fallo saldría al compilar, y ese día ya no se ve ninguna compilación después de escribirlo.
+
+  </Lado>
+  <Lado tipo="bien" titulo="Como queda el 09/11">
+
+```kotlin
+@Module
+@InstallIn(SingletonComponent::class)
+interface AppModule {
+    @Binds
+    @Singleton
+    fun bindsPokemonRemoteDataSource(ds: PokemonRemoteDataSourceImpl): PokemonRemoteDataSource
+}
+```
+
+`@InstallIn` lleva el componente, `SingletonComponent::class`, y `@Singleton` va en cada función.
+
+  </Lado>
+</Comparar>
 
 ## 6. La `Application` y el manifest
 
@@ -505,15 +561,21 @@ En el manifest hay que hacer dos cosas: registrar esa `Application` con `android
 ```
 
 - `INTERNET` es un permiso **normal**: se concede solo al instalar la app, sin preguntar al usuario. Basta con declararlo.
-- En clase se añadió `CAMERA` como ejemplo de otro permiso y luego se quitó: al final solo queda `INTERNET`.
+- El 26/10 se añadió `CAMERA` como ejemplo de otro permiso y luego se quitó: al final solo queda `INTERNET`. `CAMERA` es un permiso **peligroso**, que se pide al usuario en ejecución: se usa de verdad el 27/11, en [Permisos en ejecución](/docs/2-dam/kotlin/multimedia/permisos).
 - Sin el permiso, la petición falla con un error como `SecurityException: Permission denied (missing INTERNET permission?)`.
+
+## Lo que se dio después
+
+<DeClase fecha="23/11, 25/11" proyecto="ToDoOfflineFirst" />
+
+Con PokeAPI solo hubo `@GET`. Contra una API propia se vieron `@POST` con `@Body` (23/11), y `@Query` y un interceptor de OkHttp que manda el token en cada petición (25/11). Todo está en [OkHttp y el token](/docs/2-dam/kotlin/datos/okhttp-y-token).
 
 ## Lo que no se dio de Retrofit <NoDadoEnClase inline />
 
-En clase solo hubo `@GET` contra PokeAPI. Para el proyecto hacen falta más cosas, explicadas en [Para el proyecto](/docs/2-dam/kotlin/para-el-proyecto):
+Para el proyecto hacen falta más cosas, explicadas en [Para el proyecto](/docs/2-dam/kotlin/para-el-proyecto):
 
-- `@POST`, `@PUT` y `@DELETE` con `@Body`, y `@Query` para los parámetros `?clave=valor`: [POST, PUT y DELETE con Retrofit](/docs/2-dam/kotlin/para-el-proyecto/crud-con-retrofit).
-- Llamar a vuestra API desde el emulador (`10.0.2.2` en vez de `localhost`, y permitir `http`) y mandar el token en cada petición con un interceptor de OkHttp: [Conectar con tu API](/docs/2-dam/kotlin/para-el-proyecto/conectar-con-tu-api).
+- `@PUT` y `@DELETE`: [POST, PUT y DELETE con Retrofit](/docs/2-dam/kotlin/para-el-proyecto/crud-con-retrofit).
+- Llamar a vuestra API desde el emulador (`10.0.2.2` en vez de `localhost`, y permitir `http`) y ver las peticiones en el Logcat con `HttpLoggingInterceptor`: [Conectar con tu API](/docs/2-dam/kotlin/para-el-proyecto/conectar-con-tu-api).
 - Capturar los errores de red (`IOException`) para que la app no se caiga sin conexión: [Room como fuente de verdad](/docs/2-dam/kotlin/para-el-proyecto/offline-first).
 
 ## Practica
@@ -524,7 +586,7 @@ En clase solo hubo `@GET` contra PokeAPI. Para el proyecto hacen falta más cosa
   lenguaje="kotlin"
   codigo={`interface PokeApi {
     @[[GET]]("pokemon/{id}")
-    [[suspend]] fun readPokemonById(@[[Path]](value = "id") id: Int): [[Response]]<PokemonResult>
+    [[suspend]] fun readPokemonById(@[[Path]]("id") id: Int): [[Response]]<PokemonResult>
 }`}
 />
 
@@ -572,7 +634,7 @@ En clase solo hubo `@GET` contra PokeAPI. Para el proyecto hacen falta más cosa
 <Flashcards titulo="Repaso: Retrofit">
   <Tarjeta frente="¿Qué hace Retrofit?">Convierte una interfaz de Kotlin con anotaciones (`@GET`, `@Path`…) en llamadas HTTP, y el JSON en objetos con Gson.</Tarjeta>
   <Tarjeta frente="`Response<T>`">Envuelve la respuesta: `isSuccessful` (código 2xx), `body()` (nulable) y `code()`.</Tarjeta>
-  <Tarjeta frente="`@Path(value = &quot;name&quot;)`">Sustituye el hueco `{name}` de la ruta por el valor del parámetro.</Tarjeta>
+  <Tarjeta frente="`@Path(&quot;name&quot;)`">Sustituye el hueco `{name}` de la ruta por el valor del parámetro.</Tarjeta>
   <Tarjeta frente="DTO">La `data class` con la forma del JSON. Se pasa al modelo con `toModel()`.</Tarjeta>
   <Tarjeta frente="`@SerializedName`">Le dice a Gson el nombre del campo en el JSON cuando no coincide con el de la propiedad.</Tarjeta>
   <Tarjeta frente="Regla de la baseUrl">La `baseUrl` acaba en `/` y las rutas de `@GET` no empiezan por `/`.</Tarjeta>

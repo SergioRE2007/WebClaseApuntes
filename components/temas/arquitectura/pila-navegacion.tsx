@@ -160,6 +160,13 @@ export function PilaNavegacion() {
           </button>
         </div>
 
+        {modo === 'grafos' && (
+          <p className="text-xs text-fd-muted-foreground">
+            Así estaba el 18/11. El 23/11 el grafo SettingsFeature desaparece: Settings pasa a ser un destino suelto y la
+            app empieza en el grafo AuthFeature (el login).
+          </p>
+        )}
+
         <div className="grid gap-4 sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)]">
           <div className="mx-auto w-full max-w-60 rounded-2xl border p-2">
             <div className="flex h-64 flex-col overflow-hidden rounded-xl border bg-fd-card">

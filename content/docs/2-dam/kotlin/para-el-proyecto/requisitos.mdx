@@ -59,17 +59,17 @@ Leyenda: **Dado** (se vio entero en clase), **A medias** (se vio una parte) y **
 
 | Requisito | Estado | Dónde se dio | Qué falta y dónde está |
 | --- | --- | --- | --- |
-| Room (entidades y relaciones) | A medias | 13/11: Room 3 con KSP y Hilt, `@Entity`, `@Dao` y `@Database`. 16/11: PokeApp leyendo de Room (3 minutos). | Las relaciones (`ForeignKey`, `@Relation`), las `@Query` corregidas y leer de Room con `Flow`: [Room con relaciones](/docs/2-dam/kotlin/para-el-proyecto/room-relaciones) y [Room como fuente de verdad](/docs/2-dam/kotlin/para-el-proyecto/offline-first). |
-| Retrofit o Ktor contra tu API | A medias | 26/10: Retrofit 3 con Gson, `Response<T>`, DataSource y `toModel()`. 09/11: con `Flow`. | En clase solo hubo `GET` contra PokeAPI. Faltan `POST`, `PUT` y `DELETE`, llamar a tu API desde el emulador y mandar el token: [Conectar con tu API](/docs/2-dam/kotlin/para-el-proyecto/conectar-con-tu-api) y [CRUD con Retrofit](/docs/2-dam/kotlin/para-el-proyecto/crud-con-retrofit). |
-| Dos CRUD en modelos relacionados | A medias | ToDoApp (09/10 a 23/10): crear, listar y ver el detalle de tareas en memoria. | Editar y borrar, y que los dos modelos estén relacionados en Room y en la API: [Room con relaciones](/docs/2-dam/kotlin/para-el-proyecto/room-relaciones) y [CRUD con Retrofit](/docs/2-dam/kotlin/para-el-proyecto/crud-con-retrofit). |
-| Navegación con Compose | Dado | 09/10: rutas tipadas, `NavHost` y `toRoute`. 09/11: `savedStateHandle.toRoute`. 18/11: grafos anidados. | No es obligatorio, pero casi todas las apps lo necesitan: barra inferior, login con `popUpTo` y volver atrás después de guardar. Está en [Navegación del proyecto](/docs/2-dam/kotlin/para-el-proyecto/navegacion-del-proyecto). |
+| Room (entidades y relaciones) | A medias | 13/11: Room 3 con KSP y Hilt, `@Entity`, `@Dao` (`@Insert`, `@Update`) y `@Database`. 16/11: `@Query` con y sin parámetro, DAO con `Flow`, `@Delete`, mapeos y `@Singleton` en la base de datos, en ToDoOfflineFirst y PokeApp2627. | Las relaciones (`ForeignKey`, `@Relation`), `@Upsert` u `onConflict` para lo que se vuelve a descargar, las migraciones y desde dónde llamar a `refresh()`: [Room con relaciones](/docs/2-dam/kotlin/para-el-proyecto/room-relaciones) y [Room como fuente de verdad](/docs/2-dam/kotlin/para-el-proyecto/offline-first). |
+| Retrofit o Ktor contra tu API | A medias | 26/10: Retrofit 3 con Gson, `Response<T>`, DataSource y `toModel()`. 09/11: con `Flow`. 23/11: `@POST` con `@Body` (login contra una API propia). 25/11: `@Query` y el token con un interceptor de OkHttp. | `PUT` y `DELETE`, llamar a **tu** API desde el emulador (`10.0.2.2` y `http`) y guardar el token en DataStore (en clase va en memoria): [Conectar con tu API](/docs/2-dam/kotlin/para-el-proyecto/conectar-con-tu-api) y [CRUD con Retrofit](/docs/2-dam/kotlin/para-el-proyecto/crud-con-retrofit). Lo de clase: [OkHttp y el token](/docs/2-dam/kotlin/datos/okhttp-y-token). |
+| Dos CRUD en modelos relacionados | A medias | ToDoApp (09/10 a 23/10): crear, listar y ver el detalle de tareas en memoria. 16/11: ToDoOfflineFirst crea y lista en Room, y el DAO tiene `@Delete`. | Editar (`update` quedó en `TODO()`), conectar el borrado con la pantalla, y que los dos modelos estén relacionados en Room y en la API: [Room con relaciones](/docs/2-dam/kotlin/para-el-proyecto/room-relaciones) y [CRUD con Retrofit](/docs/2-dam/kotlin/para-el-proyecto/crud-con-retrofit). |
+| Navegación con Compose | Dado | 09/10: rutas tipadas, `NavHost` y `toRoute`. 09/11: `savedStateHandle.toRoute`. 18/11: grafos anidados. 23/11: login con `popUpTo`. 27/11: navegación troceada y volver atrás después de guardar. | Nada obligatorio. Casi todas las apps usan además una barra inferior, y del `popUpTo` del login no se ve si lleva `inclusive`: [Navegación del proyecto](/docs/2-dam/kotlin/para-el-proyecto/navegacion-del-proyecto). |
 | Material 3 | Dado | Todo el curso. 18/11: `TopAppBar`. | Nada. |
-| Hilt en repositorios, ViewModels y red | Dado | 09/10: `@Binds` y `@HiltViewModel`. 26/10: `NetworkModule` con `@Provides` y `@HiltAndroidApp`. 13/11: módulo de Room. | Poner `@Singleton` en el `@Provides` de la base de datos de Room (el 13/11 no lo llevaba; el `NetworkModule` del 26/10 sí): [Prácticas raras](/docs/2-dam/kotlin/para-el-proyecto/practicas-raras). |
+| Hilt en repositorios, ViewModels y red | Dado | 09/10: `@Binds` y `@HiltViewModel`. 26/10: `NetworkModule` con `@Provides` y `@HiltAndroidApp`. 13/11: módulo de Room. 16/11: el de Room con `@Singleton`. 25/11: `DependencyCycle` y `dagger.Lazy`. | Nada. Al copiar, parte del módulo de Room del 16/11: en el del 13/11 faltaba `@Singleton`: [Prácticas raras](/docs/2-dam/kotlin/para-el-proyecto/practicas-raras). |
 | ViewModel para el estado | Dado | 07/10, 16/10 (`StateFlow`), 23/10 (estados sellados) y 09/11 (`stateIn`). | Nada. |
-| Corrutinas | Dado | 23/10: `suspend` y `viewModelScope.launch`. 09/11: `Flow` y por qué no `GlobalScope`. | Capturar los errores de red para que la app no se caiga: [Room como fuente de verdad](/docs/2-dam/kotlin/para-el-proyecto/offline-first). |
-| Localización inglés y español | No dado | 07/10: solo se nombra `stringResource`. | Todo: [Intent implícito y localización](/docs/2-dam/kotlin/para-el-proyecto/intent-y-localizacion). |
+| Corrutinas | Dado | 23/10: `suspend` y `viewModelScope.launch`. 09/11: `Flow` y por qué no `GlobalScope`. 16/11: `withContext(Dispatchers.IO)`. | Capturar los errores de red para que la app no se caiga: [Room como fuente de verdad](/docs/2-dam/kotlin/para-el-proyecto/offline-first). |
+| Localización inglés y español | No dado | 07/10: solo se nombra `stringResource`. 18/11 y 27/11: se usa en algún texto. | Todo: [Intent implícito y localización](/docs/2-dam/kotlin/para-el-proyecto/intent-y-localizacion). |
 | Intent implícito | No dado | Nunca. | Todo: [Intent implícito y localización](/docs/2-dam/kotlin/para-el-proyecto/intent-y-localizacion). |
-| DataStore para preferencias | A medias | 18/11: modo oscuro con `booleanPreferencesKey`. | No se ve el módulo que crea el `DataStore` ni cómo llega el modo oscuro al tema: [DataStore](/docs/2-dam/kotlin/para-el-proyecto/datastore). |
+| DataStore para preferencias | A medias | 18/11: modo oscuro con `booleanPreferencesKey` y el `DataStoreModule`. 23/11: `MainActivity` lee el modo oscuro guardado. | No se ve la línea en la que el modo oscuro llega al tema. Guardar el token en DataStore no se ha dado: [DataStore](/docs/2-dam/kotlin/para-el-proyecto/datastore). |
 
 Lo que está como **Dado** lo tienes en el resto del módulo de [Kotlin](/docs/2-dam/kotlin). Los requisitos del backend (Prisma, la API REST, el token) son de [Infraestructuras de Servicios y APIs](/docs/2-dam/apis).
 
@@ -154,22 +154,28 @@ Los requisitos dicen que "se pueden solicitar demostraciones prácticas". Lo má
     <Opcion>Dos, de modelos independientes</Opcion>
     <Opcion correcta>Al menos dos, en modelos relacionados</Opcion>
   </Pregunta>
-  <Pregunta enunciado="¿Qué requisitos están como No dado en la tabla?" explicacion="El intent implícito no salió nunca, y de la localización solo se nombró `stringResource` el 07/10. La navegación y Hilt se dieron enteros.">
+  <Pregunta enunciado="¿Qué requisitos están como No dado en la tabla?" explicacion="El intent implícito no salió nunca, y de la localización solo se usó `stringResource` en algún texto. La navegación y Hilt se dieron enteros.">
     <Opcion correcta>Intent implícito</Opcion>
     <Opcion correcta>Localización en inglés y español</Opcion>
     <Opcion>Navegación con Compose</Opcion>
     <Opcion>Hilt</Opcion>
   </Pregunta>
-  <Pregunta tipo="vf" enunciado="En clase se vio cómo llega el modo oscuro guardado en DataStore hasta el tema de la app." respuesta={false} explicacion="El 18/11 se guardó el modo oscuro y se enseñó `Theme.kt`, pero las capturas terminan antes de conectarlo. Por eso DataStore está a medias." />
+  <Pregunta tipo="vf" enunciado="En clase se vio entero cómo llega el modo oscuro guardado en DataStore hasta el tema de la app." respuesta={false} explicacion="Se vio en parte. El 18/11 no llegó a conectarse y el 23/11 se ve que `MainActivity` guarda el valor en `darkTheme`, pero no la línea de `AppTheme(...)` que lo recibe. Por eso DataStore está a medias." />
   <Pregunta enunciado="En la defensa te piden añadir un campo a una entidad de Room y la app se cae al abrirla. ¿Qué ha pasado?" explicacion="La base guardada en el móvil tiene el esquema viejo. Se sube `version` en `@Database` y se da una migración; en desarrollo basta con desinstalar la app.">
     <Opcion>Falta `@Singleton` en el módulo de Room</Opcion>
     <Opcion correcta>La base guardada en el móvil ya no coincide con la entidad</Opcion>
     <Opcion>Room no admite añadir campos</Opcion>
   </Pregunta>
-  <Pregunta enunciado="¿Qué le falta al Hilt de clase para estar bien?" explicacion="El `@Provides` de la base de datos (13/11) no llevaba `@Singleton`, así que se creaba una base de datos nueva en cada inyección. El `NetworkModule` del 26/10 sí lo llevaba.">
-    <Opcion correcta>`@Singleton` en el `@Provides` de la base de datos de Room</Opcion>
-    <Opcion>Cambiar `@Binds` por `@Provides` en todo</Opcion>
-    <Opcion>Quitar `@HiltAndroidApp`</Opcion>
+  <Pregunta enunciado="Vas a copiar el módulo de Room de clase. ¿Qué le faltaba al del 13/11 que sí lleva el del 16/11?" explicacion="El `@Provides` de la base de datos del 13/11 no llevaba `@Singleton`, así que se creaba una base de datos nueva en cada inyección. Los `DatabaseModule` del 16/11 ya lo llevan.">
+    <Opcion correcta>`@Singleton` en el `@Provides` de la base de datos</Opcion>
+    <Opcion>Cambiar `@Provides` por `@Binds`</Opcion>
+    <Opcion>`@InstallIn(SingletonComponent::class)`</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="Del requisito de Retrofit, ¿qué no se ha dado todavía en clase?" explicacion="`@POST` con `@Body` salió el 23/11, y `@Query` y el interceptor con el token, el 25/11. `@PUT`, `@DELETE` y llamar a una API que corre en tu ordenador no han salido.">
+    <Opcion>`@POST` con `@Body`</Opcion>
+    <Opcion>Mandar el token con un interceptor</Opcion>
+    <Opcion correcta>`@PUT` y `@DELETE`</Opcion>
+    <Opcion correcta>Llamar a tu ordenador con `10.0.2.2`</Opcion>
   </Pregunta>
 </Quiz>
 
@@ -178,7 +184,7 @@ Los requisitos dicen que "se pueden solicitar demostraciones prácticas". Lo má
   <Tarjeta frente="¿Qué demostración típica hay para las corrutinas?">Quitar el wifi y enseñar que la app no se cae.</Tarjeta>
   <Tarjeta frente="¿Y para DataStore?">Cambiar una preferencia, cerrar la app y volver a abrirla: la preferencia sigue ahí.</Tarjeta>
   <Tarjeta frente="¿Qué se entrega el 14/10/2026?">El diseño preliminar: la interfaz, las bases de datos local y remota y una descripción corta del alcance.</Tarjeta>
-  <Tarjeta frente="¿Qué requisito de navegación falta en clase?">Ninguno obligatorio. Faltan cosas que casi todas las apps usan: barra inferior, login con `popUpTo` y volver atrás tras guardar.</Tarjeta>
+  <Tarjeta frente="¿Qué requisito de navegación falta en clase?">Ninguno obligatorio. El login con `popUpTo` se dio el 23/11 y volver atrás tras guardar, el 27/11. Falta la barra inferior, que casi todas las apps usan.</Tarjeta>
 </Flashcards>
 
 ## Ejercicios

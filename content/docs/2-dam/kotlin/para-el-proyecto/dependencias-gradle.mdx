@@ -1,15 +1,16 @@
 ---
 title: Dependencias de Gradle
-description: El catálogo libs.versions.toml de clase, las versiones que se usan y lo que hay que añadir para todo lo de este bloque (OkHttp, Room 3, DataStore e iconos).
+description: El catálogo libs.versions.toml de clase, las versiones de cada proyecto (con CameraX, Accompanist y Firebase) y lo que hay que añadir para todo lo de este bloque.
 icon: Package
 ---
 
-Todo lo de este bloque necesita librerías que en clase no se añadieron (o se añadieron sin que se viera la versión). Aquí tienes cómo se montó Gradle en clase el 13/11 y lo que te falta.
+Aquí tienes cómo se montó Gradle en clase (el catálogo del 13/11 y lo que se fue añadiendo hasta el 27/11), las versiones que se leen en cada proyecto y lo que te falta para lo de este bloque.
 
 <Callout type="idea" title="Lo que vas a aprender">
   - Para qué sirven `libs.versions.toml`, `apply false` y `ksp(...)`.
   - Las versiones de clase, que **no hay que cambiar**.
   - Qué dependencias añadir para Retrofit con OkHttp, Room 3, DataStore y los iconos.
+  - Qué se añadió para la cámara y los permisos, y por qué salió `Duplicate class found`.
 </Callout>
 
 ## Lo que se vio en clase
@@ -96,41 +97,141 @@ dependencies {
 - **`ksp(...)` frente a `implementation(...)`**: `ksp` es para los **compiladores** (Room y Hilt), que generan código al compilar y no van dentro de la app. `implementation` es para lo que sí usa la app al ejecutarse.
 - **El plugin de Hilt sin la dependencia `hilt-android` hace fallar el sync.** Van siempre juntos.
 - Salieron errores de `compileSdk` (`checkDebugAarMetadata`) y se pasó a `compileSdk release(37)`, con la sintaxis de AGP 9 `release(37) { minorApiLevel = 1 }`, `minSdk 35` y `targetSdk 37`.
-- La versión de Kotlin se lee como <Dudoso nota="También se lee `2.3.10`.">`2.2.10`</Dudoso>. El código de este bloque se ha compilado con **Kotlin 2.4**.
+- La versión de Kotlin de ese proyecto se lee como <Dudoso nota="También se lee `2.3.10`.">`2.2.10`</Dudoso>. El código de este bloque se ha compilado con **Kotlin 2.4**, como ToDoOfflineFirst (2.4.21).
+
+### El plugin de serialización
+
+<DeClase fecha="09/10, 16/11" proyecto="ToDoApp, PokeApp2627 y ToDoOfflineFirst" />
+
+Las rutas con `@Serializable` necesitan su plugin, y va en los dos archivos. En el proyecto se declara con versión y sin aplicar:
+
+```kotlin title="build.gradle.kts del proyecto (ToDoApp y PokeApp2627)"
+kotlin("plugin.serialization") version "2.0.21" apply false
+```
+
+Y en `:app` se aplica, sin versión ni `apply false`:
+
+```kotlin title="app/build.gradle.kts (ToDoOfflineFirst, 16/11)"
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.hilt)
+    kotlin("plugin.serialization")
+}
+```
+
+El 09/10, en `:app` se pegó también con `version` y `apply false`, y <Dudoso>no se ve si se corrige</Dudoso>: con `apply false` no se aplica. La 2.0.21 es la que se usó con Kotlin 2.2.10; en un proyecto tuyo, lo normal es que coincida con tu versión de Kotlin.
+
+### Coil, la cámara y los permisos
+
+<DeClase fecha="16/11" proyecto="PokeApp2627" nota="Coil" />
+
+```kotlin title="app/build.gradle.kts (PokeApp2627, 16/11)"
+// Coil
+implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
+implementation("io.coil-kt.coil3:coil-compose:3.6.3")
+```
+
+<DeClase fecha="27/11" proyecto="ToDoOfflineFirst" rama="login" nota="CameraX y Accompanist" />
+
+```kotlin title="app/build.gradle.kts (ToDoOfflineFirst, 27/11)"
+implementation(libs.androidx.camera.camera2)
+implementation("androidx.camera:camera-lifecycle:1.7.0")
+implementation("androidx.camera:camera-view:1.7.0")
+implementation("androidx.camera:camera-compose:1.7.0")
+implementation("androidx.camera:camera-extensions:1.7.0")
+//implementation("androidx.camera:camera-viewfinder-compose:1.0.0-alpha02")
+
+implementation(libs.accompanist.permissions)
+```
+
+- Según la pista del IDE, los dos alias son `androidx.camera:camera-camera2:1.7.0` y `com.google.accompanist:accompanist-permissions:0.37.3`.
+- **La línea comentada** daba `Duplicate class found` en `:app:checkDebugDuplicateClasses`: la misma clase llegaba por dos dependencias. Se arregló comentando la que sobraba.
+- El código de clase no usa `camera-view` (es la de `PreviewView`).
+- Se usan en [Permisos en ejecución](/docs/2-dam/kotlin/multimedia/permisos) y [CameraX](/docs/2-dam/kotlin/multimedia/camerax).
+
+<Comparar titulo="Las dependencias de CameraX">
+  <Lado tipo="evitar">
+
+```kotlin
+implementation(libs.androidx.camera.camera2)
+implementation("androidx.camera:camera-lifecycle:1.7.0")
+implementation("androidx.camera:camera-compose:1.7.0")
+```
+
+(Recortado.) Una está en el catálogo y las otras repiten la versión a mano: al actualizar es fácil dejarse una.
+
+  </Lado>
+  <Lado tipo="bien">
+
+```toml
+[versions]
+camerax = "1.7.0"
+
+[libraries]
+androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camerax" }
+androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
+androidx-camera-compose = { module = "androidx.camera:camera-compose", version.ref = "camerax" }
+```
+
+<NoDadoEnClase inline /> Una sola versión para todas, y en `app` se usan como `libs.androidx.camera.lifecycle`.
+
+  </Lado>
+</Comparar>
 
 ### Las versiones de clase
 
-No las cambies aunque haya otras más nuevas: el código de los apuntes está escrito para ellas.
+No las cambies aunque haya otras más nuevas: el código de los apuntes está escrito para ellas. Son de **proyectos distintos**, así que no tienen por qué coincidir. La flecha indica que se actualizó entre clases dentro de ToDoOfflineFirst.
+
+| Qué cambia según el proyecto | ToDoApp (09/10) | Room (13/11) | ToDoOfflineFirst (16/11 → 27/11) |
+| --- | --- | --- | --- |
+| AGP (`com.android.application`) | 9.4.1 | 9.2.1 | 9.5.1 → 9.5.2 |
+| Kotlin | 2.2.10 | <Dudoso nota="También se lee 2.3.10.">2.2.10</Dudoso> | 2.4.21 |
+| Compose BOM | no consta | 2026.02.01 | 2026.09.00 → 2026.11.01 |
+| Compose runtime | no consta | no consta | 1.12.1 → 1.13.0 |
+| `core-ktx` | 1.19.1 | <Dudoso>1.19.0</Dudoso> | 1.19.1 |
+| `lifecycle-runtime-ktx` | <Dudoso nota="Lectura parcial.">2.11.0</Dudoso> | <Dudoso>2.10.0</Dudoso> | 2.11.0 |
+| `lifecycle-runtime-compose` (`collectAsStateWithLifecycle`) | no se ve | no consta | 2.11.0 → 2.11.1 |
+| `kotlinx-serialization-json` | 1.11.0 | no consta | 1.13.0 |
+
+El resto:
 
 | Librería | Artefacto | Versión |
 | --- | --- | --- |
 | Navigation Compose | `androidx.navigation:navigation-compose` | 2.10.2 |
-| Serialización (rutas tipadas) | `org.jetbrains.kotlinx:kotlinx-serialization-json` + plugin | 1.11.0 |
 | Hilt | `com.google.dagger:hilt-android` y `hilt-android-compiler` (ksp) | 2.60.1 |
-| Hilt ViewModel Compose | `androidx.hilt:hilt-lifecycle-viewmodel-compose` | 1.4.0 (leída en la documentación) |
+| Hilt ViewModel Compose | `androidx.hilt:hilt-lifecycle-viewmodel-compose` | 1.4.0 (en Gradle desde el 16/11) |
 | KSP | `com.google.devtools.ksp` | 2.3.12 |
 | Retrofit y su conversor Gson | `com.squareup.retrofit2:retrofit` y `converter-gson` | 3.0.0 |
 | Room 3 | `androidx.room3:room3-runtime` y `room3-compiler` (ksp) | 3.0.3 |
 | SplashScreen | `androidx.core:core-splashscreen` | 1.2.0 |
 | Lifecycle ViewModel | `androidx.lifecycle:lifecycle-viewmodel-ktx` | 2.11.0 |
 | Activity Compose | `androidx.activity:activity-compose` | 1.13.0 |
-| Compose BOM | `androidx.compose:compose-bom` | 2026.02.01 |
-| AGP | `com.android.application` | 9.2.1 |
+| Coil 3 | `io.coil-kt.coil3:coil-compose` y `coil-network-okhttp` | 3.6.3 |
+| CameraX | `androidx.camera:camera-camera2`, `-lifecycle`, `-view`, `-compose` y `-extensions` | 1.7.0 |
+| Accompanist Permissions | `com.google.accompanist:accompanist-permissions` | 0.37.3 |
+| DataStore | `androidx.datastore:datastore-preferences` | <Dudoso nota="Se lee el 27/11 en letra pequeña; el 18/11 no se ve.">1.3.0</Dudoso> |
+| Firebase (BOM y `firebase-auth`) | `com.google.firebase:firebase-bom` | <Dudoso nota="Letra pequeña, 27/11.">35.2.0</Dudoso> |
+| Google Fonts para Compose | `androidx.compose.ui:ui-text-google-fonts` | 1.13.0 |
+| Tink | `com.google.crypto.tink:tink-android` | <Dudoso nota="Letra pequeña, 27/11.">1.24.0</Dudoso> |
 
-- Gson se ve como <Dudoso nota="2.13.1 sale en el log de compilación; 2.15.0 se leyó en la página de GitHub.">2.13.1</Dudoso>. Lo trae `converter-gson`, no hace falta añadirlo.
-- `lifecycle-runtime-ktx` se lee <Dudoso nota="2.11.0 el 09/10 (lectura parcial) y 2.10.0 el 13/11.">2.11.0 o 2.10.0</Dudoso> y `core-ktx`, <Dudoso nota="1.19.1 el 09/10 y 1.19.0 el 13/11.">1.19.1 o 1.19.0</Dudoso>.
+- Gson es la 2.13.1 (sale en el log de compilación del 26/10). La <Dudoso>2.15.0</Dudoso> solo se leyó en la página de GitHub. Lo trae `converter-gson`, no hace falta añadirlo.
+- El `OkHttpClient` del 25/11 se usó sin que se viera añadir ninguna dependencia: OkHttp ya lo trae Retrofit.
 
-<NoSeVio titulo="Versiones que no se leen">
-  En las capturas no se ve la versión de `hilt-navigation-compose`, de `lifecycle-runtime-compose` (la de `collectAsStateWithLifecycle`), de DataStore ni de Coil.
+<NoSeVio titulo="Lo que no se ve">
+  - La versión de `hilt-navigation-compose`, la de OkHttp y la librería de `.await()`.
+  - El plugin de Google Services y la configuración de Firebase (23/11).
+  - El `libs.versions.toml` de ToDoOfflineFirst.
 </NoSeVio>
 
 ## Lo que hay que añadir <NoDadoEnClase inline />
 
 <NoDadoEnClase>
-  Estas dependencias no se añadieron en clase (o no se vio la versión). Son las que necesita el código de este bloque, compilado con las versiones de clase.
+  De esta lista, en clase **no** salieron `logging-interceptor` ni `material-icons-core`. Retrofit, Gson, Room 3 y DataStore sí (la versión de DataStore se lee con dudas). Aquí van todas juntas porque son las que necesita el código de este bloque, compilado con las versiones de clase.
 </NoDadoEnClase>
 
-Esto va en `app/build.gradle.kts`, además de lo de clase:
+Esto va en `app/build.gradle.kts` (lo que no tengas ya):
 
 ```kotlin title="app/build.gradle.kts"
 implementation("com.squareup.retrofit2:retrofit:3.0.0")
@@ -150,7 +251,7 @@ implementation("androidx.compose.material:material-icons-core")
 | `datastore-preferences` | DataStore | [DataStore](/docs/2-dam/kotlin/para-el-proyecto/datastore) |
 | `material-icons-core` | `Icons.Default.Home`, `Settings`, `ShoppingCart`… | [Navegación del proyecto](/docs/2-dam/kotlin/para-el-proyecto/navegacion-del-proyecto) |
 
-- `logging-interceptor` va en la versión **4.12.0** porque es la de OkHttp que trae Retrofit 3.0.0. Si mezclas versiones de OkHttp, puede fallar al arrancar.
+- `logging-interceptor` va en la versión **4.12.0** porque es la de OkHttp que trae Retrofit 3.0.0. Si mezclas versiones de OkHttp, puede fallar al arrancar. Si tu proyecto trae además otra librería que usa OkHttp (como `coil-network-okhttp`), Gradle se queda con la versión más alta: mírala con `gradlew :app:dependencies` y pon `logging-interceptor` en esa misma.
 - `material-icons-core` **no lleva versión** porque la pone el BOM de Compose (el `implementation(platform(libs.androidx.compose.bom))` que ya trae la plantilla). Trae los iconos básicos (`Home`, `Settings`, `ShoppingCart`, `Add`…). Para todos los iconos, `material-icons-extended`, que pesa bastante más.
 - Para usar `BuildConfig.BASE_URL` hace falta además `buildConfig = true` en `buildFeatures`.
 
@@ -233,6 +334,12 @@ dependencies {
     <Opcion correcta>`lifecycle-runtime-compose`</Opcion>
     <Opcion>`hilt-android`</Opcion>
   </Pregunta>
+  <Pregunta enunciado="El 27/11, al añadir CameraX, la compilación falló con `Duplicate class found`. ¿Cómo se arregló?" explicacion="`camera-viewfinder-compose:1.0.0-alpha02` repetía clases que ya llegaban en la 1.7.0 por otra dependencia. Se comentó.">
+    <Opcion>Bajando CameraX a otra versión</Opcion>
+    <Opcion correcta>Comentando `camera-viewfinder-compose`, que repetía clases</Opcion>
+    <Opcion>Añadiendo `apply false`</Opcion>
+  </Pregunta>
+  <Pregunta tipo="vf" enunciado="Para poder usar `@Serializable`, en `:app` el plugin de serialización va con `apply false`." respuesta={false} explicacion='Con `apply false` no se aplica. En `:app` va `kotlin("plugin.serialization")`, sin versión; `apply false` es para el del proyecto.' />
 </Quiz>
 
 <Flashcards titulo="Repaso: Gradle">
@@ -240,6 +347,7 @@ dependencies {
   <Tarjeta frente="`ksp(...)`">Para los compiladores que generan código (Room, Hilt). No van dentro de la app.</Tarjeta>
   <Tarjeta frente="`apply false`">En la raíz: declara el plugin y su versión sin aplicarlo. Se aplica en `app`.</Tarjeta>
   <Tarjeta frente="BOM de Compose">Fija las versiones de las librerías de Compose. Las que van con él se escriben sin versión.</Tarjeta>
+  <Tarjeta frente="Duplicate class found">La misma clase llega por dos dependencias. Se quita la que sobra (27/11).</Tarjeta>
   <Tarjeta frente="Room 3 en Gradle">`androidx.room3:room3-runtime:3.0.3` con `implementation` y `room3-compiler` con `ksp`.</Tarjeta>
 </Flashcards>
 

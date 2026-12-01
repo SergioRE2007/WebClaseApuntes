@@ -146,8 +146,9 @@ O, sin delegado propio, usar el genérico como tipo: `Predicate<int> pred = ...`
 </Comparar>
 
 - Las acciones rápidas (la bombilla) propusieron **"Generar class ValidarNumero"**. No es la solución: crearía una clase vacía con ese nombre.
-- También se probó `ValidarNumero = new Predicate<int>(EsPositivo);` en el cuerpo de la clase, donde no se pueden escribir instrucciones sueltas, y se borró enseguida.
-- Se acabó dejando `Func<int, bool> pred = (int x) => x > 10;` y volviendo al delegado propio.
+- También se probaron en el cuerpo de la clase <Dudoso nota="Puede que fuera una sugerencia gris del editor: no sale en el segundo vídeo de la clase.">`ValidarNumero = new Predicate<int>(EsPositivo);`</Dudoso> y `ValidarNumero = (int x) => x > 10;` (8 errores). Ahí no se pueden poner instrucciones sueltas, solo declaraciones. Se cambió por `ValidarNumero pred = (int x) => x > 10;`, que es la que da el CS0246.
+- Se pasó por `Func<int, bool> pred = (int x) => x > 10;`. Al volver a declarar el delegado propio ya no quedan problemas, y la misma lambda con `ValidarNumero pred` también compila.
+- Por último se cambió a `Predicate<int> pred` y se volvió a comentar el delegado. Los 2 errores que quedan están en `Ejecutar`, que seguía usando `ValidarNumero`: es lo que se arregla en el apartado siguiente.
 
 ## Usar Predicate en vez del delegado propio
 
@@ -161,20 +162,29 @@ public static bool Ejecutar(Predicate<int> validate, int x)
     {
         resultado = resultado && paso(x);
     }
+    // ... escribe si cumple o no
     return resultado;
 }
 ```
 
 En `Program.cs` también funciona `Predicate<int> validar = Validador.EsPositivo;`. Un método estático que recibe `int` y devuelve `bool` encaja con `Predicate<int>`, y todos los `+=` (con nombre, anónimo y lambdas) siguen valiendo. Los `Predicate` también son multicast.
 
-Al final se volvió al delegado propio. En `Program.cs` se escribió `ValidarNumero validar = ...` sin el prefijo y dio un error: como el delegado está declarado **dentro** de `Validador`, desde fuera hay que escribir `Validador.ValidarNumero`.
+Al final se volvió a declarar el delegado propio (se dejó sin comentar en `Validador.cs`), y en la línea 10 de `Program.cs` se probaron las dos formas de usarlo. Lo último que se había visto de `Ejecutar` es que recibía un `Predicate<int>`:
+
+| Línea 10 de `Program.cs` | Qué marca Visual Studio |
+| --- | --- |
+| `Predicate<int> validar = Validador.EsPositivo;` | Ningún problema |
+| `ValidarNumero validar = Validador.EsPositivo;` | 1 error, en `ValidarNumero`: el delegado está declarado **dentro** de `Validador` y falta el prefijo |
+| `Validador.ValidarNumero validar = Validador.EsPositivo;` | 1 error, pero en otro sitio: en el `validar` de `Validador.Ejecutar(validar, x)` |
+
+Con el prefijo la línea 10 ya está bien. Lo que falla es la llamada: <Dudoso nota="El texto del error no se ve. Es lo que encaja con la posición del subrayado y con la última versión de Ejecutar.">se pasa un `ValidarNumero` donde se espera un `Predicate<int>`</Dudoso>.
 
 <NoSeVio titulo="Con qué tipo terminó">
-  No queda claro si `Ejecutar` se quedó recibiendo `ValidarNumero` o `Predicate<int>`, ni el tipo final de `validar` en `Program.cs`: la última captura tiene `ValidaValidarNumero` a medio escribir.
+  Lo último que se ve de `Program.cs` es `Validador.ValidarNumero validar`, con el error en la llamada, y lo último que se ve de `Ejecutar` es la versión con `Predicate<int>`. No se ve si después se cambió una de las dos para que compilara.
 </NoSeVio>
 
 <NoDadoEnClase titulo="Dos delegados con la misma firma no son el mismo tipo">
-  Un método o una lambda encajan con **cualquier** delegado de su firma. Pero una variable de un tipo de delegado **no se puede asignar** a otro tipo distinto, aunque tengan la misma firma. Si `validar` es un `Validador.ValidarNumero`, no puedes pasárselo a un `Ejecutar(Predicate<int> validate, ...)`: da error de conversión. Por eso, si cambias el parámetro de `Ejecutar`, tienes que cambiar también el tipo de la variable en `Program.cs`.
+  Un método o una lambda encajan con **cualquier** delegado de su firma. Pero una variable de un tipo de delegado **no se puede asignar** a otro tipo distinto, aunque tengan la misma firma. Si `validar` es un `Validador.ValidarNumero`, no puedes pasárselo a un `Ejecutar(Predicate<int> validate, ...)`: da error de conversión (CS1503). Por eso, si cambias el parámetro de `Ejecutar`, tienes que cambiar también el tipo de la variable en `Program.cs`.
 </NoDadoEnClase>
 
 ## El aviso CS8618 en los campos
@@ -235,6 +245,11 @@ Func<int, string, [[bool]]> v4;`}
     <Opcion>Compila: `pred` es un `Predicate<int>`</Opcion>
     <Opcion correcta>Error CS0246: no se encuentra el tipo `ValidarNumero`</Opcion>
     <Opcion>Aviso CS8618 y compila</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="`Ejecutar` recibe un `Predicate<int>` y en `Program.cs` tienes `Validador.ValidarNumero validar = Validador.EsPositivo;`. ¿Dónde está el error?" explicacion="La asignación es correcta: `EsPositivo` encaja con `ValidarNumero`. Falla la llamada, porque `ValidarNumero` y `Predicate<int>` son tipos distintos aunque tengan la misma firma.">
+    <Opcion>En la asignación de `EsPositivo`</Opcion>
+    <Opcion correcta>En la llamada `Validador.Ejecutar(validar, x)`</Opcion>
+    <Opcion>No hay error: las dos firmas coinciden</Opcion>
   </Pregunta>
 </Quiz>
 

@@ -1,6 +1,6 @@
 ---
 title: Módulos de Hilt
-description: Cómo se le explica a Hilt lo que no sabe crear solo. @Module e @InstallIn, @Binds para atar una interfaz a su implementación, @Provides para Retrofit y Room, @Singleton, y los errores de Hilt más habituales, con un simulador.
+description: Cómo se le explica a Hilt lo que no sabe crear solo. @Module e @InstallIn, @Binds para atar una interfaz a su implementación, @Provides para Retrofit, Room, DataStore y Firebase, @Singleton, el ciclo de dependencias con dagger.Lazy y los errores de Hilt más habituales, con un simulador.
 icon: Boxes
 ---
 
@@ -16,8 +16,9 @@ Para eso están los **módulos**: clases o interfaces donde le explicas a Hilt e
 <Callout type="idea" title="Lo que vas a aprender">
   - Qué son `@Module` e `@InstallIn(SingletonComponent::class)`.
   - `@Binds`, para atar una interfaz a su implementación.
-  - `@Provides`, para construir objetos a mano (Retrofit, Room).
+  - `@Provides`, para construir objetos a mano (Retrofit, Room, DataStore, Firebase).
   - Qué hace `@Singleton` y qué pasa si se olvida.
+  - Qué es un ciclo de dependencias y cómo se rompe con `dagger.Lazy`.
   - Los errores de Hilt más habituales, con un simulador para provocarlos.
 </Callout>
 
@@ -33,7 +34,28 @@ Todo módulo lleva dos anotaciones:
 - `@Module` marca la clase como módulo de Dagger/Hilt.
 - `@InstallIn(SingletonComponent::class)` lo instala en el componente que **vive lo mismo que la aplicación**. En clase todos los módulos se instalaron ahí.
 
-- El 26/10 el `AppModule` de la PokeApp2627 se leyó como <Dudoso nota="Se lee igual en 3 capturas, con el import `jakarta.inject.Singleton`. Seguramente fue un error del momento.">`@InstallIn(Singleton::class)`</Dudoso>. Lo correcto es `SingletonComponent::class`, que es lo que aparece en el `NetworkModule` de esa misma clase y en todas las siguientes.
+<Comparar titulo="Dónde se instala el AppModule de la PokeApp2627" columnas>
+  <Lado tipo="evitar" titulo="26/10">
+
+```kotlin
+@Module
+@InstallIn(Singleton::class)
+```
+
+`Singleton` es una anotación (se importó la de `jakarta.inject`), no un componente de Hilt. Se escribió así en clase.
+
+  </Lado>
+  <Lado tipo="bien" titulo="Desde el 09/11">
+
+```kotlin
+@Module
+@InstallIn(SingletonComponent::class)
+```
+
+Es lo correcto, y lo que ya llevaba el `NetworkModule` del 26/10.
+
+  </Lado>
+</Comparar>
 
 ## `@Binds`: qué implementación usar
 
@@ -96,7 +118,7 @@ La función **no tiene cuerpo**: nunca la llamas tú. Hilt solo lee su firma par
 
 ### Clase abstracta o interfaz
 
-<DeClase fecha="26/10, 09/11, 18/11" nota="como interface" />
+<DeClase fecha="26/10, 09/11, 16/11, 18/11, 23/11" nota="como interface" />
 
 Desde el 26/10, los módulos con `@Binds` se escribieron como `interface`. Hace lo mismo y se escribe menos: en una interfaz, las funciones sin cuerpo ya son abstractas.
 
@@ -146,18 +168,35 @@ interface AppModule {
     fun bindsTaskLocalDataSource(ds: TaskLocalDataSource): TaskDataSource
 
     @Binds @Singleton
-    fun bindsSettingsDataSource(ds: SettingsDataStore): SettingsDatasource
+    fun bindsSettingsDataSource(ds: SettingsDataStore): SettingsDataSource
 
     @Binds @Singleton
     fun bindsSettingsRepository(r: SettingsRepositoryImpl): SettingsRepository
 }
 ```
 
-- <Dudoso nota="Al principio se escribe `SettingsDatasource` y después aparece `SettingsDataSource` en el `AppModule` y en el árbol. Puede que se renombrara o que sea un error de lectura.">`SettingsDatasource`</Dudoso>: el nombre de la interfaz no coincide en todas las capturas.
+La interfaz de ajustes se creó como `SettingsDatasource` y se renombró a `SettingsDataSource` en la misma clase (hacia las 13:41).
+
+### Cambiar de implementación: un tipo en el `@Binds`
+
+<DeClase fecha="16/11, 23/11, 25/11" proyecto="PokeApp2627 y ToDoOfflineFirst" />
+
+- El 16/11 la PokeApp2627 pasó de memoria a Room cambiando un tipo: `bindPokemonLocalDataSource(ds: PokemonLocalDBDatasource)` en vez de `PokemonInMemoryDataSource`. El repositorio y la pantalla no se tocaron.
+- El 23/11 el login tenía tres implementaciones de la misma interfaz (falsa, Firebase y API propia) y se elegía una en `AuthModule`:
+
+```kotlin title="features/auth/di/AuthModule.kt (23/11, fragmento)"
+@Binds
+@Singleton
+fun bindsAuthRemoteDatasource(ds: SocietyDatasource): AuthDatasource
+//fun bindsAuthRemoteDatasource(ds: AuthFirebase): AuthDatasource
+//fun bindsAuthRemoteDatasource(ds: AuthFakeLogin): AuthDatasource
+```
+
+El 25/11 esos tipos ya se llaman `SocietyRemoteDatasource`, `AuthRemoteFirebase`, `AuthRemoteFakeLogin` y `AuthRemoteDatasource`. Cambiar comentando líneas funciona, pero obliga a tocar el código cada vez, y solo puede quedar **una** activa. Al añadir una función a la interfaz hay que implementarla en las tres clases, aunque dos no se usen. Está en [Login y sesión](/docs/2-dam/kotlin/arquitectura/login-y-sesion).
 
 ## `@Provides`: construir objetos a mano
 
-<DeClase fecha="26/10, 13/11" proyecto="PokeApp2627 y Room" />
+<DeClase fecha="26/10, 13/11, 16/11, 18/11, 23/11, 25/11" nota="Retrofit, Room, DataStore, Firebase y OkHttp" />
 
 Cuando el objeto no lleva `@Inject constructor` (porque no es tuyo), escribes una función que **lo construye y lo devuelve**, y le pones `@Provides`. Hilt la llamará cuando alguien pida ese tipo. Como la función tiene cuerpo, el módulo es una `class` normal.
 
@@ -181,7 +220,7 @@ class NetworkModule {
 
 Con esto, cualquier clase puede pedir un `PokeApi` en su constructor, como `PokemonRemoteDataSourceImpl @Inject constructor(private val _api: PokeApi)`, y Hilt se lo da.
 
-- <Dudoso nota="El 26/10 la baseUrl se leyó sin barra final, con rutas que empezaban por `/`. Retrofit exige la barra final.">La barra final de la `baseUrl`</Dudoso>: el 26/10 se leyó sin `/` final. Aquí va con `/`, como las rutas del 09/11. Retrofit y Gson se explican en [Retrofit 3 con Gson](/docs/2-dam/kotlin/datos/retrofit).
+- El 26/10 se escribió **sin** la barra final, `baseUrl("https://pokeapi.co/api/v2")`, con rutas que empezaban por `/`. Es incorrecto: Retrofit exige que la `baseUrl` acabe en `/`. Arriba va con ella, para el 09/11, pero <Dudoso nota="El 09/11 no se ve la `baseUrl`. Se deduce porque la app ya carga datos, y sin la barra Retrofit falla al crearse.">esa barra final</Dudoso> está deducida. Retrofit y Gson se explican en [Retrofit 3 con Gson](/docs/2-dam/kotlin/datos/retrofit).
 
 ### Room (13/11)
 
@@ -223,6 +262,102 @@ class AppModule {
   </Paso>
 </Recorrido>
 
+El 16/11, en ToDoOfflineFirst y en PokeApp2627, lo de Room va en un módulo aparte, `DatabaseModule` (una `class` con `@Provides`), y `AppModule` se queda como `interface` con los `@Binds`. Hay que separarlos: una función de instancia `@Provides` no puede ir en el mismo módulo que las `@Binds` abstractas.
+
+```kotlin title="core/di/DatabaseModule.kt (ToDoOfflineFirst, 16/11)"
+@Module
+@InstallIn(SingletonComponent::class)
+class DatabaseModule {
+
+    @Provides
+    @Singleton
+    fun provideDatabase(
+        @ApplicationContext
+        context: Context,
+    ): AppDatabase {
+        val db = Room.databaseBuilder<AppDatabase>(
+            context = context,
+            name = "todoapp-db"
+        ).build()
+        return db
+    }
+
+    @Provides
+    fun provideTaskDao(db: AppDatabase): TaskDao = db.taskDao()
+}
+```
+
+<NoSeVio titulo="El @Provides del PokemonDao">
+  En el `DatabaseModule` de la PokeApp2627 se ve el de la base de datos, pero el del DAO no se llega a ver.
+</NoSeVio>
+
+### DataStore (18/11)
+
+<DeClase fecha="18/11" proyecto="ToDoOfflineFirst" />
+
+```kotlin title="core/di/DataStoreModule.kt"
+@Module
+@InstallIn(SingletonComponent::class)
+class DataStoreModule {
+
+    @Singleton
+    @Provides
+    fun providesPreferences(
+        @ApplicationContext context: Context,
+    ): DataStore<Preferences> = PreferenceDataStoreFactory.create(
+            scope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
+        ) {
+            context.preferencesDataStoreFile("todoapreferences")
+        }
+}
+```
+
+Primero se escribió con llaves y `return`, y después con **cuerpo de expresión** (`=`). Hacen lo mismo. Los primeros imports no se ven. Qué es cada pieza está en [DataStore](/docs/2-dam/kotlin/datos/datastore).
+
+### Firebase (23/11)
+
+<DeClase fecha="23/11" proyecto="ToDoOfflineFirst" />
+
+```kotlin title="features/auth/di/AuthModule.kt (la segunda clase del archivo)"
+@Module
+@InstallIn(SingletonComponent::class)
+class FirebaseModule {
+    @Provides
+    @Singleton
+    fun providesFirebaseAuth(): FirebaseAuth {
+        return Firebase.auth
+    }
+}
+```
+
+Está en el mismo archivo que `AuthModule`, pero en otra clase: `AuthModule` es una `interface` con `@Binds` y este módulo necesita una función con cuerpo. Aquí no se construye nada con un *builder*: se devuelve el objeto que da Firebase, y así `AuthFirebase` lo recibe en su constructor. Sigue en [Firebase Auth](/docs/2-dam/kotlin/arquitectura/firebase-auth).
+
+### Retrofit y OkHttp, uno por cosa (23/11 y 25/11)
+
+<DeClase fecha="23/11, 25/11" proyecto="ToDoOfflineFirst" />
+
+En la API propia hay un `@Provides` por objeto, encadenados igual que la base de datos y el DAO:
+
+```kotlin title="core/di/NetworkModule.kt (25/11, fragmento)"
+@Provides
+@Singleton
+fun provideRetrofit(client: OkHttpClient): Retrofit {
+    return Retrofit.Builder()
+        .addConverterFactory(GsonConverterFactory.create())
+        .baseUrl("https://api-de-clase.example/")
+        .client(client)
+        .build()
+}
+
+@Provides
+@Singleton
+fun provideSocietyApi(r: Retrofit): SocietyApi {
+    return r.create<SocietyApi>()
+}
+```
+
+El 23/11 `provideRetrofit()` no recibía nada y la otra función se llamaba `provideSociteyApi` (con errata). El `@Provides` del `OkHttpClient` está en [OkHttp y el token](/docs/2-dam/kotlin/datos/okhttp-y-token).
+
 ## `@Singleton`: una sola instancia
 
 Por defecto, Hilt crea un objeto **nuevo cada vez** que alguien lo pide. Con `@Singleton` (de `javax.inject`) crea uno la primera vez y después **reutiliza ese mismo** en toda la app.
@@ -261,7 +396,7 @@ fun providesDatabase(@ApplicationContext context: Context): PokemonDatabase {
 }
 ```
 
-<NoDadoEnClase inline /> Con `@Singleton` hay una sola base de datos para toda la app. El DAO puede quedarse sin `@Singleton`: lo saca siempre de esa misma base de datos.
+Es como se hizo el 16/11 en los `DatabaseModule` de ToDoOfflineFirst y de PokeApp2627 (aquí, aplicado al código del 13/11). Con `@Singleton` hay una sola base de datos para toda la app. El DAO puede quedarse sin `@Singleton`: lo saca siempre de esa misma base de datos.
 
   </Lado>
 </Comparar>
@@ -300,7 +435,7 @@ fun providePokeApi(retrofit: Retrofit): PokeApi =
     retrofit.create(PokeApi::class.java)
 ```
 
-<NoDadoEnClase inline /> Cada función crea una cosa y se llama como lo que crea. `providePokeApi` recibe el `Retrofit` del otro `@Provides`, igual que el DAO recibía la base de datos.
+Cada función crea una cosa y se llama como lo que crea. Es la forma del `NetworkModule` de ToDoOfflineFirst (23/11 y 25/11), aplicada aquí a la `PokeApi`. `providePokeApi` recibe el `Retrofit` del otro `@Provides`, igual que el DAO recibía la base de datos.
 
   </Lado>
 </Comparar>
@@ -316,13 +451,109 @@ fun providePokeApi(retrofit: Retrofit): PokeApi =
 | Para qué | Atar una **interfaz** a una implementación **tuya** que ya tiene `@Inject constructor`. | **Construir** un objeto a mano: librerías, *builders*, objetos que no son tuyos. |
 | La función | Abstracta, sin cuerpo. Un parámetro (la implementación) y devuelve la interfaz. | Con cuerpo. Recibe lo que necesite y devuelve el objeto. |
 | El módulo | `abstract class` o `interface`. | `class` (o `object`). |
-| En clase | Repositorios y DataSource (09/10, 26/10, 09/11, 18/11). | Retrofit (26/10) y Room (13/11). |
+| En clase | Repositorios y DataSource (09/10, 26/10, 09/11, 16/11, 18/11, 23/11). | Retrofit (26/10, 23/11), Room (13/11, 16/11), DataStore (18/11), Firebase (23/11) y OkHttp (25/11). |
 
 Un mismo tipo solo puede tener **una** forma de crearse. Si dos módulos dan lo mismo (por ejemplo, dos `@Provides` de `DataStore<Preferences>`), Hilt da `[Dagger/DuplicateBindings]`.
 
-<NoSeVio titulo="DataStoreModule">
-  El 18/11, en el árbol de ToDoOfflineFirst aparece un `DataStoreModule` en `core/di`, que es el que provee el `DataStore<Preferences>` que recibe `SettingsDataStore`. Su código no se abre en ninguna captura.
-</NoSeVio>
+## El ciclo de dependencias
+
+<DeClase fecha="25/11" proyecto="ToDoOfflineFirst" rama="login" />
+
+El interceptor de OkHttp necesita el token, y el token lo tiene el datasource del login. Al hacer que `provideHttpClient` recibiera un `AuthRemoteDatasource`, dejó de compilar:
+
+<Terminal titulo="Build Output (recortado)">
+{`:app:hiltJavaCompileDebug  1 error
+TodoApplication_HiltComponents.java
+[Dagger/DependencyCycle] Found a dependency cycle:...
+    retrofit2.Retrofit is injected at ...
+    ...SocietyApi is injected at ...
+    ...SocietyRemoteDatasource is injected at ...
+    ...AuthRemoteDatasource is injected at ...`}
+</Terminal>
+
+<Mermaid
+  titulo="Para crear cada cosa hace falta la siguiente"
+  chart={`flowchart TD
+    A["AuthRemoteDatasource"] -->|"Binds"| S["SocietyRemoteDatasource"]
+    S --> P["SocietyApi"]
+    P --> R["Retrofit"]
+    R --> O["OkHttpClient"]
+    O --> A`}
+/>
+
+Hilt no puede empezar por ninguna. Como el grafo se resuelve al compilar, el ciclo sale ahí. El archivo del error es generado y no se toca: el recorrido es la lista de *is injected at*.
+
+### `dagger.Lazy`
+
+`dagger.Lazy<T>` rompe el ciclo: Hilt inyecta un **envoltorio** y el objeto se crea la primera vez que llamas a `get()`. Pero importa dónde se ponga:
+
+| Intento | Código | Resultado |
+| --- | --- | --- |
+| 1 | `provideRetrofit(client: Provider<OkHttpClient>)` | El IDE propone importar `java.security.Provider`, que no es. Se abandona. |
+| 2 | `provideRetrofit(client: Lazy<OkHttpClient>)` con `.client(client.get())` | Compila, pero **la app se cierra al arrancar**. Se deshace. |
+| 3 | `SocietyRemoteDatasource(private val api: Lazy<SocietyApi>)` sin importar `dagger.Lazy` | No compila: `Unresolved reference 'get' on receiver of type 'Lazy<SocietyApi>'`. |
+| 3, corregido | Lo mismo con `import dagger.Lazy` | **Funciona.** |
+
+```kotlin title="features/auth/data/remote/SocietyRemoteDatasource.kt (25/11, fragmento)"
+import dagger.Lazy
+
+class SocietyRemoteDatasource @Inject constructor(
+    private val api: Lazy<SocietyApi>
+): AuthRemoteDatasource {
+
+    override suspend fun login(email: String, password: String) {
+        val response = api.get().login(SocietyLoginBody(
+            email = email,
+            contrasena = password,
+        ))
+        // ...
+    }
+    // ...
+}
+```
+
+- En el intento 2, `client.get()` se llama **mientras se está construyendo todo**: el compilador ya no ve el ciclo, pero la app entra en él al arrancar. En el 3, `api.get()` se llama dentro de `login()`, cuando ya está todo construido. Esta explicación se deduce de los dos intentos; no se lee en clase.
+- <Dudoso nota="El nombre de la excepción no se ve. La traza repite `provideRetrofit` y `DoubleCheck.get` una y otra vez.">`StackOverflowError`</Dudoso>: es lo que parece el cierre del intento 2.
+- Sin import, `Lazy` es `kotlin.Lazy`, el de `by lazy`, que tiene `value` y no `get()`.
+
+<Comparar titulo="Dónde se pone el Lazy">
+  <Lado tipo="evitar" titulo="Se probó y la app se cierra">
+
+```kotlin
+@Provides
+@Singleton
+fun provideRetrofit(client: Lazy<OkHttpClient>): Retrofit {
+    return Retrofit.Builder()
+        .addConverterFactory(GsonConverterFactory.create())
+        .baseUrl("https://api-de-clase.example/")
+        .client(client.get())
+        .build()
+}
+```
+
+El `get()` se llama en plena construcción, así que el ciclo sigue ahí.
+
+  </Lado>
+  <Lado tipo="bien" titulo="Cómo quedó en clase">
+
+```kotlin
+class SocietyRemoteDatasource @Inject constructor(
+    private val api: Lazy<SocietyApi>
+): AuthRemoteDatasource {
+    // api.get() solo dentro de las funciones
+}
+```
+
+El `get()` se llama al usar el datasource.
+
+  </Lado>
+</Comparar>
+
+<Callout type="warn" title="Lazy rompe el ciclo, pero no lo quita">
+  El módulo de red sigue dependiendo del login. Lo habitual (no dado en clase) es guardar la sesión en una clase aparte de la que dependan los dos: el login la escribe y el interceptor la lee, y ya no hay ciclo.
+</Callout>
+
+El código completo del interceptor y la petición con el token están en [OkHttp y el token](/docs/2-dam/kotlin/datos/okhttp-y-token).
 
 ## Los errores de Hilt
 
@@ -332,6 +563,8 @@ Un mismo tipo solo puede tener **una** forma de crearse. Si dos módulos dan lo 
 | `Hilt Activity must be attached to an @HiltAndroidApp Application` | Al ejecutar | Falta `android:name` en el manifest o la `Application` no tiene `@HiltAndroidApp`. | `@HiltAndroidApp` en la `Application` y registrarla en el manifest. El 26/10 se le puso primero `@AndroidEntryPoint`, que es para la Activity, y se cambió en la misma clase. |
 | `[Dagger/MissingBinding] ... cannot be provided without an @Provides-annotated method` | Al compilar | Hilt no sabe crear algo que se pide. Normalmente falta el `@Binds` de una interfaz o el `@Inject constructor` de una clase. | Añadir el `@Binds` o el `@Inject constructor` que falta. |
 | `[Dagger/DuplicateBindings]` | Al compilar | Dos módulos dan lo mismo. | Dejar solo uno. |
+| `[Dagger/DependencyCycle] Found a dependency cycle` | Al compilar | Para crear A hace falta B, y para crear B hace falta A. **Salió en clase el 25/11.** | Quitar la dependencia o romper el ciclo con `dagger.Lazy`, llamando a `get()` cuando todo esté construido. |
+| `Unresolved reference 'get' on receiver of type 'Lazy<...>'` | Al compilar | Falta `import dagger.Lazy` y se está usando `kotlin.Lazy`. **Salió en clase el 25/11.** | `import dagger.Lazy`. |
 | `@HiltViewModel annotated class should contain exactly one @Inject annotated constructor` | Al compilar | Un ViewModel con `@HiltViewModel` sin `@Inject constructor`. **Salió en clase el 13/11.** | `@Inject constructor()`, aunque no reciba nada. |
 | `The Hilt Android Gradle plugin is applied but no com.google.dagger:hilt-android dependency was found` | Al sincronizar | Está el plugin pero no la dependencia. **Salió en clase el 13/11.** | Añadir `implementation(libs.hilt.android)` y `ksp(libs.hilt.android.compiler)`. |
 
@@ -366,7 +599,7 @@ interface AppModule {
 }`}
 />
 
-<Quiz titulo="Test: módulos de Hilt" descripcion="7 preguntas">
+<Quiz titulo="Test: módulos de Hilt" descripcion="10 preguntas">
   <Pregunta enunciado="¿Para qué sirve `@Binds`?" explicacion="Ata una interfaz a una implementación tuya que ya tiene `@Inject constructor`. La función es abstracta: Hilt solo lee su firma.">
     <Opcion correcta>Para decirle a Hilt qué implementación usar cuando se pide una interfaz</Opcion>
     <Opcion>Para construir Retrofit con su builder</Opcion>
@@ -394,6 +627,17 @@ interface AppModule {
     <Opcion correcta>Pidiéndola como parámetro: Hilt la crea con el otro `@Provides`</Opcion>
     <Opcion>Con `Room.databaseBuilder` otra vez</Opcion>
   </Pregunta>
+  <Pregunta enunciado="¿Por qué `FirebaseModule` es una `class` aparte y no una función más de `AuthModule`?" explicacion="`AuthModule` es una `interface` con funciones `@Binds`, sin cuerpo. `providesFirebaseAuth()` tiene cuerpo y lleva `@Provides`, así que va en un módulo `class`.">
+    <Opcion correcta>Porque `AuthModule` es una `interface` con `@Binds` y hace falta una función con cuerpo, `@Provides`</Opcion>
+    <Opcion>Porque Firebase no admite `SingletonComponent`</Opcion>
+    <Opcion>Porque en un módulo solo cabe una función</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="El 25/11, con `Lazy<OkHttpClient>` en `provideRetrofit` y `.client(client.get())`, ¿qué pasó?" explicacion="Compila, porque el compilador ya no ve el ciclo, pero `get()` se llama durante la construcción y la app se cierra al arrancar.">
+    <Opcion>No compiló</Opcion>
+    <Opcion correcta>Compiló, pero la app se cerró al arrancar</Opcion>
+    <Opcion>Funcionó y se quedó así</Opcion>
+  </Pregunta>
+  <Pregunta tipo="texto" enunciado="¿Qué clase hay que importar para que `api.get()` compile con `api: Lazy<SocietyApi>`? Escribe el nombre completo, con el paquete." respuesta={["dagger.Lazy", "import dagger.Lazy", "`dagger.Lazy`"]} explicacion="`dagger.Lazy`. Sin ese import, `Lazy` es el de Kotlin, que tiene `value` y no `get()`." />
   <Pregunta tipo="texto" enunciado="¿Qué anotación se pone al parámetro `context: Context` de un `@Provides` para recibir el contexto de la aplicación?" respuesta={["@ApplicationContext", "ApplicationContext", "`@ApplicationContext`"]} explicacion="`@ApplicationContext`, de `dagger.hilt.android.qualifiers`. Se usó el 13/11 para crear la base de datos de Room." />
 </Quiz>
 
@@ -401,7 +645,9 @@ interface AppModule {
   <Tarjeta frente="¿Para qué es un módulo de Hilt?">Para explicarle a Hilt lo que no sabe crear solo: qué implementación usar para una interfaz y cómo construir objetos que no son tuyos.</Tarjeta>
   <Tarjeta frente="`@Module @InstallIn(SingletonComponent::class)`">Marca el módulo y lo instala en el componente que vive lo mismo que la app.</Tarjeta>
   <Tarjeta frente="`@Binds`">Función abstracta: recibe la implementación y devuelve la interfaz. Módulo `abstract class` o `interface`.</Tarjeta>
-  <Tarjeta frente="`@Provides`">Función con cuerpo que construye y devuelve el objeto (Retrofit, Room). Módulo `class`.</Tarjeta>
+  <Tarjeta frente="`@Provides`">Función con cuerpo que construye y devuelve el objeto (Retrofit, Room, DataStore, Firebase). Módulo `class`.</Tarjeta>
+  <Tarjeta frente="`[Dagger/DependencyCycle]`">Dos o más objetos se necesitan entre sí para crearse. Sale al compilar; el recorrido es la lista de *is injected at*.</Tarjeta>
+  <Tarjeta frente="`dagger.Lazy<T>`">Un envoltorio: el objeto se crea en el primer `get()`. Rompe un ciclo si `get()` se llama cuando ya está todo construido. No es `kotlin.Lazy`.</Tarjeta>
   <Tarjeta frente="`@Singleton`">Una sola instancia para toda la app. Sin él, Hilt crea un objeto nuevo en cada inyección.</Tarjeta>
   <Tarjeta frente="`@ApplicationContext`">Para recibir el `Context` de la app en un `@Provides`, por ejemplo para crear la base de datos.</Tarjeta>
   <Tarjeta frente="Errores al compilar o al ejecutar">Si falta algo del grafo (`@Binds`, `@Inject constructor`), no compila. Si falta un punto de entrada (`@HiltAndroidApp`, `@AndroidEntryPoint`, `@HiltViewModel`), se cae al ejecutar.</Tarjeta>
@@ -475,6 +721,8 @@ class AppModule {
   <Termino nombre="SingletonComponent">El componente de Hilt que vive lo mismo que la aplicación. En clase, todos los módulos iban ahí.</Termino>
   <Termino nombre="@Binds">Ata una interfaz a su implementación. Función abstracta.</Termino>
   <Termino nombre="@Provides">Construye un objeto a mano y lo devuelve. Función con cuerpo.</Termino>
+  <Termino nombre="Ciclo de dependencias">Objetos que se necesitan unos a otros para crearse. Hilt lo detecta al compilar.</Termino>
+  <Termino nombre="dagger.Lazy">Inyecta un envoltorio que crea el objeto en el primer `get()`.</Termino>
   <Termino nombre="@Singleton">Una sola instancia en toda la app.</Termino>
 </Glosario>
 

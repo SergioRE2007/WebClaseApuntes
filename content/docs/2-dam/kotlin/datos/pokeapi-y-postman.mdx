@@ -63,7 +63,7 @@ La API no devuelve los 1351 pokémon de golpe: los da **por páginas**. Se contr
 La demo sigue los enlaces `next` y `previous` como lo haría una app que carga página a página. Fíjate en que `results` solo trae `name` y `url`: ni el id como número, ni la imagen, ni los tipos.
 
 <Callout type="info" title="En clase solo se pidió la primera página">
-  La PokeApp de clase llama a `GET pokemon` sin parámetros, así que siempre recibe los 20 primeros (Bulbasaur… Raticate). Pedir más páginas no se programó.
+  La PokeApp de clase llama a `GET pokemon` sin parámetros, así que siempre recibe los 20 primeros (Bulbasaur… Raticate). Pedir más páginas no se programó. Los parámetros de la URL se mandan con `@Query`, que se vio el 25/11 contra otra API: está en [OkHttp y el token](/docs/2-dam/kotlin/datos/okhttp-y-token).
 </Callout>
 
 ## El listado no trae la imagen
@@ -124,14 +124,14 @@ Fíjate también en el nombre `front_default`: en JSON va con guion bajo, y en K
 En la misma clase el profesor enseñó los repositorios de GitHub de las dos librerías que se iban a usar:
 
 - **Retrofit** (`square/retrofit`), «A type-safe HTTP client for Android and the JVM». Versión 3.0.0. En las capturas el nombre del repositorio se lee <Dudoso nota="Seguramente es un error de lectura: el repositorio oficial es square/retrofit.">«lysine-dev/retrofit»</Dudoso>.
-- **Gson** (`google/gson`), la librería que convierte JSON en objetos y al revés. En el log de Gradle del proyecto sale la 2.13.1 <Dudoso nota="En la página de GitHub se leyó 2.15.0 como última versión." />.
+- **Gson** (`google/gson`), la librería que convierte JSON en objetos y al revés. La del proyecto es la **2.13.1**, que se lee en el log de Gradle. En la página de GitHub se leyó como última versión la <Dudoso>2.15.0</Dudoso>.
 
 En la carpeta `samples` de Retrofit se abrió `ErrorHandlingAdapter.java`, un ejemplo con un *callback* distinto para cada tipo de respuesta: éxito (2xx), 401, otros 4xx, 5xx y errores de red. Sirvió para explicar qué guarda un `Response` de Retrofit: no solo los datos, también **el código HTTP**. Eso se usa en la página siguiente.
 
 | Código | Significa |
 | --- | --- |
 | 2xx (200, 201…) | Ha ido bien. `response.isSuccessful` es `true`. |
-| 401 | Falta la autenticación o no vale. |
+| 401 | Falta la autenticación o no vale: por ejemplo, la [cabecera con el token](/docs/2-dam/kotlin/datos/okhttp-y-token). |
 | 4xx (400, 404…) | La petición está mal: culpa de quien pide. |
 | 5xx (500…) | Ha fallado el servidor. |
 | Error de red | No hay respuesta: sin conexión, servidor caído… Retrofit lanza una excepción. |

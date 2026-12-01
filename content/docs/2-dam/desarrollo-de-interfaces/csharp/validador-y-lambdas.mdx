@@ -20,7 +20,7 @@ El 18/11 se siguió con los delegados en un ejemplo práctico: un **validador** 
 
 ## El Validador
 
-`Validador.cs` tiene un delegado propio, `ValidarNumero`, y varios métodos estáticos con su misma firma (reciben un `int` y devuelven `bool`). Cada uno escribe su resultado en consola. Así quedó al final de la clase:
+`Validador.cs` tiene un delegado propio, `ValidarNumero`, y varios métodos estáticos con su misma firma (reciben un `int` y devuelven `bool`). Cada uno escribe su resultado en consola. Así queda con el delegado propio (al final de la clase también se probó un `Ejecutar` que recibe `Predicate<int>`):
 
 ```csharp title="Validador.cs (18/11)"
 using System;
@@ -335,7 +335,7 @@ Una lambda (o un método anónimo) puede **leer y modificar variables locales** 
 <NoSeVio titulo="Huecos en las capturas">
   - Entre los minutos 04:14 y 06:43, y entre 07:55 y 11:04, casi no hay capturas: seguramente se explicó de palabra.
   - `validar += Validador.MayorACero;` aparece con un error aunque el método existe, y no se explica. Esa línea no se quedó en el código.
-  - No queda claro si al final `Ejecutar` volvió a recibir `ValidarNumero` o se quedó con `Predicate<int>`, ni con qué tipo terminó la variable `validar`: la última captura tiene `ValidaValidarNumero` a medio escribir.
+  - Lo último que se ve es `Ejecutar` con `Predicate<int>` y `Program.cs` con `Validador.ValidarNumero validar`, que no compilan juntos. No se ve cómo se dejó. Está explicado en [Func, Action y Predicate](/docs/2-dam/desarrollo-de-interfaces/csharp/func-action-predicate#usar-predicate-en-vez-del-delegado-propio).
   - `Program.cs` termina con `Operacion op = Calculadora.Restar;` y `//EjecutarOperacion(op, 10, 20);`, que vienen de la clase anterior. `EjecutarOperacion` no aparece definida en ningún sitio. Además, el 09/11 `Restar` había pasado a ser de instancia y aquí se usa como estático: no se sabe si se volvió a cambiar.
 </NoSeVio>
 

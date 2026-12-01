@@ -1,10 +1,10 @@
 ---
 title: DataStore para el proyecto
-description: Lo que se vio el 18/11 de DataStore, el módulo de Hilt que lo crea, cómo llega el modo oscuro al tema y cómo guardar el token del login.
+description: Lo que se vio de DataStore el 18/11 y el 23/11, el módulo de Hilt que lo crea, cómo llega el modo oscuro al tema y cómo guardar el token del login.
 icon: Settings
 ---
 
-El requisito de DataStore pide guardar **preferencias del usuario** (tema, idioma, ajustes personales). El 18/11 se hizo la pantalla de ajustes con el modo oscuro, pero se quedaron sin ver dos piezas: **de dónde sale el `DataStore`** y **cómo llega el modo oscuro al tema**. Aquí tienes lo de clase y lo que falta, más cómo guardar el token del login, que usa lo mismo.
+El requisito de DataStore pide guardar **preferencias del usuario** (tema, idioma, ajustes personales). El 18/11 se hizo la pantalla de ajustes con el modo oscuro y el módulo que crea el `DataStore`. El 23/11 se vio en parte **cómo llega el modo oscuro al tema**. Guardar el token no se ha dado. Aquí tienes lo de clase y lo que falta, más cómo guardar el token del login, que usa lo mismo.
 
 <Callout type="idea" title="Lo que vas a aprender">
   - Cómo se lee y se escribe una preferencia, como en clase.
@@ -24,8 +24,8 @@ El requisito de DataStore pide guardar **preferencias del usuario** (tema, idiom
   lenguaje="kotlin"
   codigo={`class SettingsDataStore @Inject constructor(
     private val dataStore: DataStore<Preferences>
-) : SettingsDatasource {
-    private val uiMode = booleanPreferencesKey(name = "ui_mode")
+) : SettingsDataSource {
+    private val uiMode = booleanPreferencesKey("ui_mode")
 
     override val darkMode: Flow<Boolean>
         get() = dataStore.data.map { preferences -> preferences[uiMode] ?: false }
@@ -38,7 +38,7 @@ El requisito de DataStore pide guardar **preferencias del usuario** (tema, idiom
 }`}
 >
   <Paso lineas="1-3" titulo="Recibe el DataStore por Hilt">
-    La clase no crea el `DataStore`: se lo inyecta Hilt. Implementa la interfaz `SettingsDatasource`, que es lo único que conoce el repositorio.
+    La clase no crea el `DataStore`: se lo inyecta Hilt. Implementa la interfaz `SettingsDataSource`, que es lo único que conoce el repositorio.
   </Paso>
   <Paso lineas="4" titulo="Una clave tipada">
     `booleanPreferencesKey("ui_mode")` crea una clave que solo guarda `Boolean`. Hay una por tipo: `stringPreferencesKey`, `intPreferencesKey`…
@@ -51,13 +51,13 @@ El requisito de DataStore pide guardar **preferencias del usuario** (tema, idiom
   </Paso>
 </Recorrido>
 
-En clase se probó primero a escribir `setMode` con una variable (`val mutable = preferences.toMutablePreferences()` y luego `mutable[uiMode] = mode`) y el IDE marcaba error: la lambda **no devolvía** nada. Con `.also { }` sí se devuelve el objeto.
+En clase se probó primero a escribir `setMode` con una variable (`val mutable = preferences.toMutablePreferences()` y luego `mutable[uiMode] = mode`) y el IDE marcaba error: la lambda **no devolvía** nada. Con `.also { }` sí se devuelve el objeto. En la última versión que se ve queda además un `{}` suelto detrás de la flecha (`preferences -> {}`): es una lambda vacía que no hace nada, y aquí se ha quitado.
 
-El resto de capas sigue el patrón de clase: `SettingsDatasource` → `SettingsRepository` → `SettingsViewModel`, con los `@Binds @Singleton` en el `AppModule`:
+El resto de capas sigue el patrón de clase: `SettingsDataSource` → `SettingsRepository` → `SettingsViewModel`, con los `@Binds @Singleton` en el `AppModule`:
 
 ```kotlin title="Settings (18/11)"
 class SettingsRepositoryImpl @Inject constructor(
-    private val settingsDS: SettingsDatasource
+    private val settingsDS: SettingsDataSource
 ) : SettingsRepository {
     override val settings: Flow<Boolean>
         get() = settingsDS.darkMode
@@ -72,7 +72,7 @@ class SettingsViewModel @Inject constructor(
         .map<Boolean, SettingsUiState> { SettingsUiState(it) }
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+            started = SharingStarted.WhileSubscribed(5_000L),
             initialValue = SettingsUiState()
         )
 
@@ -98,9 +98,32 @@ fun SettingsScreen(
 }
 ```
 
-- El DataSource aparece como <Dudoso nota="Las primeras capturas ponen `SettingsDatasource` y el árbol del proyecto, `SettingsDataSource`. Puede que se renombrara.">`SettingsDatasource`</Dudoso>.
+- La interfaz se creó como `SettingsDatasource` y se renombró a `SettingsDataSource` en la misma clase.
 - Al conectar la pantalla, **la app se cayó** con `NoSuchMethodException` ("Cannot create an instance of class SettingsViewModel"). Faltaba `@HiltViewModel`: sin él, `hiltViewModel()` intenta crear el ViewModel con un constructor vacío.
 - `hiltViewModel` se importa de `androidx.hilt.lifecycle.viewmodel.compose`, el paquete nuevo, no del antiguo `androidx.hilt.navigation.compose`.
+
+El módulo que crea el `DataStore` también es del 18/11:
+
+```kotlin title="core/di/DataStoreModule.kt (18/11)"
+@Module
+@InstallIn(SingletonComponent::class)
+class DataStoreModule {
+
+    @Singleton
+    @Provides
+    fun providesPreferences(
+        @ApplicationContext context: Context,
+    ): DataStore<Preferences> = PreferenceDataStoreFactory.create(
+            scope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
+        ) {
+            context.preferencesDataStoreFile("todoapreferences")
+        }
+}
+```
+
+- `PreferenceDataStoreFactory.create` construye el `DataStore`; la lambda dice en qué archivo se guarda.
+- El `scope` es donde DataStore lee y escribe: en `Dispatchers.IO`, fuera del hilo de la pantalla.
+- `@Singleton` es obligatorio aquí: si se crean dos `DataStore` para el mismo archivo, la app se cae.
 
 Al final se abrió `Theme.kt`, que es el que crea Android Studio:
 
@@ -125,15 +148,50 @@ fun ToDoOfflineFirstTheme(
 
 Fíjate en el parámetro `darkTheme`: por defecto sigue al sistema (`isSystemInDarkTheme()`). Para que mande el ajuste guardado, hay que pasárselo.
 
-<NoSeVio titulo="DataStoreModule y el tema">
-  El `DataStoreModule` (en `core/di`) aparece en el árbol del proyecto, pero su código no se ve. Tampoco se ve cómo llega el `darkMode` guardado a `ToDoOfflineFirstTheme`: las capturas terminan justo después de abrir `MainActivity` y `Theme.kt` (18/11).
+El 18/11 `ToDoOfflineFirstTheme` se llamaba sin argumentos, así que el `Switch` guardaba el valor pero la pantalla seguía en claro. El 23/11, al depurar el login, se ve que `MainActivity` ya lee el modo oscuro:
+
+<DeClase fecha="23/11" proyecto="ToDoOfflineFirst" rama="login" />
+
+```kotlin title="MainActivity.kt (23/11, fragmento)"
+@AndroidEntryPoint
+class MainActivity : ComponentActivity() {
+    private val viewModel: AppViewModel by viewModels()
+    override fun onCreate(savedInstanceState: Bundle?) {
+        var darkTheme by mutableStateOf(
+            false
+        )
+        val splashScreen = installSplashScreen()
+        super.onCreate(savedInstanceState)
+        splashScreen.setKeepOnScreenCondition { viewModel.appState.value.shouldKeepSplash() }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.appState.collect {
+                    when(it) {
+                        is AppUiState.Loaded -> {
+                            darkTheme = it.darkMode
+                        }
+                        AppUiState.Loading -> {}
+                    }
+                }
+            }
+        }
+        enableEdgeToEdge()
+```
+
+- Un `AppViewModel` publica `appState`, que es `Loading` o `Loaded` con el `darkMode`. El splash se queda puesto mientras lo diga `shouldKeepSplash()`.
+- `repeatOnLifecycle(STARTED)` recoge el flujo solo mientras la Activity está visible, y guarda el valor en `darkTheme`.
+
+<NoSeVio titulo="La línea del tema">
+  Debajo sigue `setContent { AppTheme(`, pero no se ve qué recibe `AppTheme`. Tampoco se ven `AppViewModel` ni `AppUiState` (23/11).
 </NoSeVio>
 
 Lo de clase lo tienes entero en [DataStore: guardar el modo oscuro](/docs/2-dam/kotlin/datos/datastore).
 
-## El módulo que crea el DataStore <NoDadoEnClase inline />
+## Otra forma de crear el DataStore <NoDadoEnClase inline />
 
-<NoDadoEnClase />
+<NoDadoEnClase>
+  El módulo de clase (18/11) vale tal cual para tu proyecto. Esta es la otra forma habitual, que verás en casi todos los tutoriales.
+</NoDadoEnClase>
 
 El `DataStore` se crea **una sola vez**, con una propiedad de extensión de `Context`, y Hilt lo reparte a quien lo pida:
 
@@ -152,9 +210,13 @@ object DataStoreModule {
 
 - `by preferencesDataStore(name = "ajustes")` es un **delegado**: crea el archivo `ajustes.preferences_pb` la primera vez que se usa y devuelve siempre el mismo objeto.
 - La línea `private val Context.dataStore` va **fuera de cualquier clase**, arriba del archivo. Si se crean dos DataStore con el mismo nombre, la app se cae.
-- Si dos módulos dan un `DataStore<Preferences>`, Hilt falla al compilar con `[Dagger/DuplicateBindings]`. Deja solo este.
+- Si dos módulos dan un `DataStore<Preferences>`, Hilt falla al compilar con `[Dagger/DuplicateBindings]`. Usa este o el de clase, pero no los dos.
 
 ## El modo oscuro en el tema <NoDadoEnClase inline />
+
+<NoDadoEnClase>
+  En clase se vio una parte (el fragmento de `MainActivity` del 23/11). Esta es la forma más corta de hacerlo entero.
+</NoDadoEnClase>
 
 El camino completo, desde que tocas el `Switch` hasta que cambian los colores:
 
@@ -246,8 +308,49 @@ class MainActivity : ComponentActivity() {
 }
 ```
 
+<Comparar titulo="Leer el modo oscuro en MainActivity">
+  <Lado tipo="evitar">
+
+```kotlin
+var darkTheme by mutableStateOf(
+    false
+)
+// ...
+lifecycleScope.launch {
+    repeatOnLifecycle(Lifecycle.State.STARTED) {
+        viewModel.appState.collect {
+            when(it) {
+                is AppUiState.Loaded -> {
+                    darkTheme = it.darkMode
+                }
+                AppUiState.Loading -> {}
+            }
+        }
+    }
+}
+```
+
+Funciona, pero copia a mano el estado en una variable de `onCreate`, que se pierde al recrear la Activity (se vuelve a leer del ViewModel).
+
+  </Lado>
+  <Lado tipo="bien">
+
+```kotlin
+setContent {
+    val modoOscuro by ajustesViewModel.modoOscuro.collectAsStateWithLifecycle()
+    MiAppTheme(darkTheme = modoOscuro) {
+        AppNavHost()
+    }
+}
+```
+
+`collectAsStateWithLifecycle()` hace lo mismo en una línea: recoge el flujo mientras la Activity está visible y recompone al cambiar.
+
+  </Lado>
+</Comparar>
+
 - `MiAppTheme` es la función de `Theme.kt` que crea Android Studio (se llama como tu proyecto, como `ToDoOfflineFirstTheme` en clase). Ya trae el parámetro `darkTheme`.
-- `by viewModels()` es la forma de pedir un `@HiltViewModel` desde una Activity (en un composable se usa `hiltViewModel()`). Se usó igual el 13/11 para el splash.
+- `by viewModels()` es la forma de pedir un `@HiltViewModel` desde una Activity (en un composable se usa `hiltViewModel()`). Se usó igual el 13/11 para el splash y el 23/11 para el `AppViewModel`.
 - La pantalla de ajustes puede pedir su propio `hiltViewModel<AjustesViewModel>()`: los dos ViewModels leen el mismo DataStore, así que el tema cambia nada más tocar el `Switch`.
 
 <Callout type="warn" title="Por defecto, claro">
@@ -255,6 +358,10 @@ class MainActivity : ComponentActivity() {
 </Callout>
 
 ## Guardar el token del login <NoDadoEnClase inline />
+
+<NoDadoEnClase>
+  En clase (25/11) el token se queda **en memoria**, en el `User`, y el interceptor lo lee de ahí: al cerrar la app hay que volver a entrar. Guardarlo en DataStore no se ha dado.
+</NoDadoEnClase>
 
 Es igual que el modo oscuro, pero con `stringPreferencesKey`:
 
@@ -304,6 +411,11 @@ suspend fun cambiar(activado: Boolean) {
     <Opcion correcta>Fuera de cualquier clase, arriba del archivo</Opcion>
     <Opcion>Dentro del ViewModel</Opcion>
   </Pregunta>
+  <Pregunta enunciado="¿Cómo se creó el `DataStore` en clase (18/11)?" explicacion="En un `@Provides @Singleton` con `PreferenceDataStoreFactory.create` y `preferencesDataStoreFile`. `preferencesDataStore` como delegado es la otra forma, que no se dio.">
+    <Opcion correcta>Con `PreferenceDataStoreFactory.create` en un `@Provides @Singleton`</Opcion>
+    <Opcion>Con `by preferencesDataStore(...)` en `MainActivity`</Opcion>
+    <Opcion>Con un `@Binds` en `AppModule`</Opcion>
+  </Pregunta>
   <Pregunta enunciado="En clase, ¿por qué fallaba `setMode` escrito con `val mutable = preferences.toMutablePreferences()` y `mutable[uiMode] = mode`?" explicacion="La lambda de `updateData` tiene que devolver las `Preferences`. Esa versión no devolvía nada; con `.also { }` sí.">
     <Opcion>Porque `toMutablePreferences()` no existe</Opcion>
     <Opcion correcta>Porque la lambda de `updateData` no devolvía las `Preferences`</Opcion>
@@ -335,6 +447,7 @@ suspend fun cambiar(activado: Boolean) {
 <Flashcards titulo="Repaso: DataStore">
   <Tarjeta frente="Leer una preferencia">`dataStore.data.map { it[key] ?: valorPorDefecto }`: un `Flow` que emite cada vez que cambia.</Tarjeta>
   <Tarjeta frente="Escribir una preferencia">Dentro de una corrutina: `dataStore.edit { it[key] = valor }` o, como en clase, `updateData { it.toMutablePreferences().also { p -> p[key] = valor } }`.</Tarjeta>
+  <Tarjeta frente="`PreferenceDataStoreFactory.create(...)`">Así se crea el `DataStore` en clase, en un `@Provides @Singleton`, con `context.preferencesDataStoreFile("nombre")` como archivo.</Tarjeta>
   <Tarjeta frente="`preferencesDataStore(name = ...)`">Delegado que crea el archivo `nombre.preferences_pb` y da siempre el mismo `DataStore`. Va fuera de las clases.</Tarjeta>
   <Tarjeta frente="Cómo llega el modo oscuro al tema">`MainActivity` observa el `StateFlow` con `collectAsStateWithLifecycle()` y lo pasa como `darkTheme` al tema.</Tarjeta>
   <Tarjeta frente="`by viewModels()` frente a `hiltViewModel()`">El primero, en una Activity. El segundo, en un composable.</Tarjeta>
@@ -344,7 +457,7 @@ suspend fun cambiar(activado: Boolean) {
 ## Ejercicios
 
 <Ejercicio titulo="El modo oscuro de punta a punta" dificultad="media">
-  Haz que tu app guarde el modo oscuro y que el tema lo use. Si ya tienes `SettingsDataStore`, `SettingsRepository` y `SettingsViewModel` como en clase, no los cambies: solo te faltan el módulo y `MainActivity`.
+  Haz que tu app guarde el modo oscuro y que el tema lo use. Si ya tienes `SettingsDataStore`, `SettingsRepository`, `SettingsViewModel` y `DataStoreModule` como en clase, no los cambies: solo te falta `MainActivity`.
 
   <Pista>Primero el `DataStoreModule`. Sin él, Hilt no sabe crear el `DataStore<Preferences>` que recibe `SettingsDataStore`.</Pista>
   <Pista>En `MainActivity`, pide el `SettingsViewModel` con `by viewModels()` y lee `uiState.darkMode`.</Pista>
@@ -370,7 +483,7 @@ class MainActivity : ComponentActivity() {
 }
 ```
 
-  Con el `DataStoreModule` de esta página, `SettingsDataStore` recibe el `DataStore` y todo lo de clase funciona sin cambios. `SettingsScreen` y `MainActivity` tienen cada una su `SettingsViewModel`, pero los dos leen el mismo archivo, así que el tema cambia al tocar el `Switch`.
+  Con el `DataStoreModule` de clase (o el otro de esta página, pero solo uno), `SettingsDataStore` recibe el `DataStore` y todo lo de clase funciona sin cambios. `SettingsScreen` y `MainActivity` tienen cada una su `SettingsViewModel`, pero los dos leen el mismo archivo, así que el tema cambia al tocar el `Switch`.
 
   </Solucion>
 </Ejercicio>

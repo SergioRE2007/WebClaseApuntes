@@ -1,6 +1,6 @@
 ---
 title: Errores y glosario de C#
-description: Los errores y avisos de compilación (CS, MSB, ENC, IDE) que salieron en las clases de C#, qué significan y cómo se arreglan, y un glosario con las palabras clave del bloque.
+description: Los errores y avisos de compilación (CS, MSB, ENC, IDE) que salieron en las clases de C#, qué significan y cómo se arreglan, el try...catch y un glosario con las palabras clave del bloque.
 icon: Bug
 ---
 
@@ -46,8 +46,50 @@ En las clases de C# salieron bastantes errores y avisos de Visual Studio, muchos
 | Excepción | Cuándo | Visto en clase |
 | --- | --- | --- |
 | `NullReferenceException` | `OnSegundo.Invoke()` cuando nadie se ha suscrito al evento | Se explicó con el aviso CS8618 (19/11), sin llegar a provocarla |
+| `IndexOutOfRangeException` | Leer una posición que no existe en un array, como `myNumbers[10]` en uno de 3 | El ejemplo del PDF de la UD2 (18/11). El PDF no llega a nombrarla |
 | `FormatException` | `Convert.ToInt32("hola")`, o un especificador `D` o `X` con un `double` | <NoDadoEnClase inline /> |
 | `DivideByZeroException` | Dividir un `int` entre 0 | <NoDadoEnClase inline /> |
+
+## Capturar excepciones con try y catch
+
+<DeClase fecha="18/11" nota="PDF de la UD2, pág. 43 (la última)" />
+
+Al final de la clase del 18/11 se abrió la última página del PDF de la UD2. Dice que, para gestionar los errores, el código que se quiere proteger se pone dentro de un `try...catch`:
+
+```csharp title="PDF, pág. 43"
+static void Main(string[] args)
+{
+    try
+    {
+        int[] myNumbers = { 1, 2, 3 };
+        Console.WriteLine(myNumbers[10]);
+    }
+    catch (Exception e)
+    {
+        Console.WriteLine(e.Message);
+    }
+    Console.ReadKey();
+}
+```
+
+<Terminal titulo="Resultado según el PDF">
+{`Índice fuera de los límites de la matriz.`}
+</Terminal>
+
+- El array tiene 3 elementos (posiciones 0, 1 y 2). Al leer `myNumbers[10]` salta una excepción y la ejecución pasa al `catch`.
+- `catch (Exception e)` captura cualquier excepción y `e.Message` es su texto, como `e.getMessage()` en Java.
+- El programa **no se corta**: después del `catch` sigue con `Console.ReadKey()`, que espera a que pulses una tecla para que la consola no se cierre.
+
+<NoSeVio titulo="El resto de la página">
+  La frase de antes del ejemplo sale cortada y no se ve lo que hay más arriba. El ejemplo es del PDF: no se ve que se escribiera en `Clase1`.
+</NoSeVio>
+
+<NoDadoEnClase titulo="Si lo pruebas en Clase1">
+  - Con instrucciones de nivel superior no hace falta el `Main`: pega solo lo de dentro.
+  - En .NET 8 lo normal es que el mensaje salga en inglés: `Index was outside the bounds of the array.` La captura del PDF parece de una versión anterior (.NET Framework).
+  - La excepción concreta es `IndexOutOfRangeException`. Como en Java, puedes poner varios `catch`, del más concreto al más general, y un `finally`.
+  - A diferencia de Java, en C# no hay excepciones comprobadas (*checked*): ningún método declara `throws` ni el compilador te obliga a capturar.
+</NoDadoEnClase>
 
 ## Arregla este código
 
@@ -126,6 +168,11 @@ Escribe `Hola` y después `2`: `a()` ejecuta `Saluda` (contador = 1) y la lambda
     <Opcion>CS0103</Opcion>
     <Opcion>CS0219</Opcion>
   </Pregunta>
+  <Pregunta enunciado="En el ejemplo del PDF, ¿qué pasa al ejecutar `Console.WriteLine(myNumbers[10]);` dentro del `try`?" explicacion="La posición 10 no existe: salta la excepción y la captura el `catch`. El programa sigue con lo que haya después.">
+    <Opcion>No compila, porque el array solo tiene 3 elementos</Opcion>
+    <Opcion>Escribe 0</Opcion>
+    <Opcion correcta>Salta al `catch`, escribe el mensaje de la excepción y el programa sigue</Opcion>
+  </Pregunta>
 </Quiz>
 
 <Flashcards titulo="Repaso: códigos de error">
@@ -136,6 +183,7 @@ Escribe `Hola` y después `2`: `a()` ejecuta `Saluda` (contador = 1) y la lambda
   <Tarjeta frente="CS8421">Una función local `static` no puede usar variables de fuera.</Tarjeta>
   <Tarjeta frente="CS0136">Nombre de variable repetido en un ámbito que lo envuelve.</Tarjeta>
   <Tarjeta frente="MSB3026 / MSB3027 / MSB3021">El `.exe` está bloqueado: cierra la consola anterior.</Tarjeta>
+  <Tarjeta frente="`catch (Exception e)`">Captura cualquier excepción que salte en el `try`. El texto del error está en `e.Message`.</Tarjeta>
 </Flashcards>
 
 ## Glosario
@@ -173,7 +221,7 @@ Escribe `Hola` y después `2`: `a()` ejecuta `Saluda` (contador = 1) y la lambda
 <NoSeVio titulo="Pendiente de la unidad">
   - **WPF**: los ejercicios 8 a 14 de Moodle (básicos, TextBlock y Label, TextBox, Button y CheckBox, RadioButton y PasswordBox, DataBinding y ListBox, ComboBox, ToolTip y MessageBox, WPF con base de datos) y el `Ejemplo_Zoos`.
   - El resto del ejemplo `Archivo` (`EventosyDelegados_v2`) del PDF.
-  - Las páginas 1-10 y 29-43 del PDF de la UD2, y la UD1.
+  - Las páginas 1-10 y 29-42 del PDF de la UD2 (de la 43 solo se ve el ejemplo de `try...catch`), y la UD1.
 </NoSeVio>
 
 <MarcarCompletado />

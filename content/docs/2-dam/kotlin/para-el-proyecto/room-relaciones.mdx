@@ -6,7 +6,7 @@ icon: Database
 
 import { LaboratorioClaves } from '@/components/temas/para-el-proyecto-android/laboratorio-claves';
 
-Los requisitos piden **entidades y relaciones** en Room, y dos CRUD en modelos relacionados. En clase solo hubo una tabla. Aquí pasas a dos tablas relacionadas, **categorías y productos** (una categoría tiene muchos productos), escritas para **Room 3**, que no se escribe igual que Room 2.
+Los requisitos piden **entidades y relaciones** en Room, y dos CRUD en modelos relacionados. En clase cada base tuvo una sola tabla. Aquí pasas a dos tablas relacionadas, **categorías y productos** (una categoría tiene muchos productos), escritas para **Room 3**, que no se escribe igual que Room 2.
 
 <Callout type="idea" title="Lo que vas a aprender">
   - Las tres piezas de una relación: clave ajena, índice y clase con `@Relation`.
@@ -17,7 +17,7 @@ Los requisitos piden **entidades y relaciones** en Room, y dos CRUD en modelos r
 
 ## Lo que se vio en clase
 
-<DeClase fecha="13/11" proyecto="Room" nota="y el 16/11 en PokeApp2627, un fragmento de 3 minutos" />
+<DeClase fecha="13/11" proyecto="Room" nota="y el 16/11 en ToDoOfflineFirst y PokeApp2627" />
 
 El 13/11 se montó Room 3 con KSP y Hilt sobre **una sola tabla**, `pokemon`:
 
@@ -28,6 +28,15 @@ El 13/11 se montó Room 3 con KSP y Hilt sobre **una sola tabla**, `pokemon`:
 - Un `AppModule` de Hilt con `@Provides` que construye la base con `Room.databaseBuilder` y `@ApplicationContext`, y otro `@Provides` para el DAO.
 - Room comprueba el SQL **al compilar**: el `FROM :pokemon` que se escribió daba error de KSP, porque el nombre de una tabla no puede ser un parámetro (tenía que ser `FROM pokemon`).
 - Salió el aviso *Schema export directory*, pero no se vio cómo quitarlo.
+
+El **16/11**, en ToDoOfflineFirst (tabla `task`) y PokeApp2627 (tabla `pokemon`), salió además:
+
+- Consultas que se observan (`fun observeAll(): Flow<List<TaskEntity>>`, sin `suspend`) y `@Query` con parámetro que compilan (`WHERE id = :id`).
+- `@Delete`, que devuelve un `Int` (las filas borradas), y `readById`, que devuelve un nulable (`TaskEntity?`).
+- `@PrimaryKey(autoGenerate = true)` si el id lo pone la base y `false` si viene de la API.
+- Cada función del DAO necesita **una y solo una** anotación. Si no, falla KSP.
+- El `@Provides` de la base con `@Singleton`, en un `DatabaseModule` aparte.
+- Mapeos entre entidad y modelo con `toModel()` y `toEntity()`.
 
 Lo de clase lo tienes entero en [Room 3: entidades, DAO y base de datos con Hilt](/docs/2-dam/kotlin/datos/room).
 
@@ -41,17 +50,17 @@ data class PokemonEntity(
 )
 ```
 
-- <Dudoso>`@Entity(tableName = "pokemon")`</Dudoso>: aparece en unas capturas y en otras no.
+- <Dudoso>`@Entity(tableName = "pokemon")`</Dudoso>: en este proyecto aparece en unas capturas y en otras no. En la `PokemonEntity` de PokeApp2627 (16/11) está confirmado; allí el id es `@PrimaryKey(autoGenerate = false) val id:Long`.
 - En una versión anterior, la columna era `@ColumnInfo(name = "image_url") val imageUrl: String?`.
 
 <NoSeVio titulo="Las @Query corregidas">
-  Después del error de `FROM :pokemon`, las `@Query` se dejaron comentadas y no se ve la versión corregida (13/11). El 16/11, en PokeApp2627, `readAllPokemon()` y `readPokemonById()` siguen leyendo de la API, no de Room.
+  Después del error de `FROM :pokemon`, las `@Query` de ese proyecto se dejaron comentadas y no se ve la versión corregida (13/11). En los otros dos hay consultas que compilan (16/11). En PokeApp2627, `readAllPokemon()` y `readPokemonById()` del repositorio siguen leyendo de la API.
 </NoSeVio>
 
 ## Las tres piezas de una relación <NoDadoEnClase inline />
 
 <NoDadoEnClase>
-  Las relaciones en Room (`ForeignKey`, `@Relation`) no salieron en clase. Ojo: casi todo lo que hay en internet es de Room 2 y no se escribe igual.
+  Las relaciones en Room (`ForeignKey`, `@Relation`) no salieron en clase, ni tampoco `@Upsert`, `onConflict` ni las migraciones. Ojo: casi todo lo que hay en internet es de Room 2 y no se escribe igual.
 </NoDadoEnClase>
 
 <Mermaid
@@ -254,9 +263,11 @@ Prueba las tres situaciones que más fallan con claves ajenas:
   Si al refrescar las categorías se te vacía la tabla de productos, casi seguro que tienes `REPLACE` en el `@Insert` de las categorías. Cámbialo por `@Upsert`.
 </Callout>
 
-## El módulo de Hilt <NoDadoEnClase inline />
+## El módulo de Hilt
 
-Es el `AppModule` de clase con dos cambios: `object` en vez de `class` (no hace falta crear instancias del módulo) y **`@Singleton`** en la base de datos.
+<DeClase fecha="16/11" proyecto="ToDoOfflineFirst y PokeApp2627" nota="con @Singleton; el 13/11 no lo llevaba" />
+
+El 13/11 la base se proveía sin `@Singleton`. El 16/11 ya lo lleva, en un `DatabaseModule` aparte, y el `@Provides` del DAO no (el del DAO se ve en ToDoOfflineFirst). Aquí es igual, con un cambio: `object` en vez de `class` (no hace falta crear instancias del módulo).
 
 <Comparar titulo="Proveer la base de datos con Hilt">
   <Lado tipo="evitar">
@@ -281,7 +292,7 @@ class AppModule {
 }
 ```
 
-Sin `@Singleton`, Hilt crea una base de datos nueva cada vez que alguien pide el DAO.
+Es el módulo del 13/11. Sin `@Singleton`, Hilt crea una base de datos nueva cada vez que alguien pide el DAO.
 
   </Lado>
   <Lado tipo="bien">

@@ -41,13 +41,14 @@ Cada línea con su punto delante es un paso. Lo habitual es escribir uno por lí
 | --- | --- | --- |
 | `fillMaxSize()` | Ocupa todo el espacio disponible (ancho y alto). | `Scaffold(modifier = Modifier.fillMaxSize())`, 07/10 |
 | `fillMaxWidth()` | Ocupa todo el ancho. | El botón Calcular y los campos de texto, 07/10 |
-| `size(40.dp)` | Tamaño fijo (ancho y alto iguales). | La imagen de cada pokémon, 09/11 |
-| `height(60.dp)` | Alto fijo. | Cada fila de la lista de pokémon, 09/11 |
+| `size(40.dp)` | Tamaño fijo (ancho y alto iguales). | La imagen de cada pokémon, 09/11; la rueda del botón (24 dp), 23/11; el botón de la cámara (64 dp), 27/11 |
+| `height(60.dp)` | Alto fijo. | Cada fila de la lista de pokémon, 09/11; los `Spacer`, 23/11 |
 | `padding(8.dp)` | Espacio alrededor. También `padding(all = 8.dp)`, `padding(horizontal = 8.dp)` o `padding(start = 10.dp, top = 10.dp, ...)`. | 07/10 y 09/11 |
 | `background(color)` | Pinta el fondo. | <NoDadoEnClase inline /> (está en la chuleta) |
 | `clickable { }` | Hace algo al pulsarlo. | `TaskCard`, 09/10; `PokemonListItem`, 09/11 |
 | `clip(CircleShape)` | Recorta la forma (aquí, un círculo). | La imagen de cada pokémon, 09/11 |
 | `padding(innerPadding)` y `consumeWindowInsets(innerPadding)` | Respetar el hueco de las barras de un `Scaffold`. | 07/10, 09/10, 23/10 |
+| `imePadding()` | Deja sitio para el teclado cuando aparece, para que no tape los campos. | El formulario de crear tarea, 27/11 |
 
 `16.dp` es una medida en **dp** (píxeles independientes de la densidad): 16 dp ocupan lo mismo a la vista en un móvil normal que en uno con muchísima resolución. Las medidas de la interfaz van siempre en `dp` (y los tamaños de letra, en `sp`).
 
@@ -169,7 +170,7 @@ Empieza por `modifier` (en minúscula, el parámetro) y le encadena `fillMaxSize
 
 - Fíjate en la diferencia entre **`Modifier`** (la clase, un modificador vacío) y **`modifier`** (el parámetro que te han pasado).
 - `Modifier.Companion` y `Modifier` son lo mismo (ver [`object` y el Companion](/docs/2-dam/kotlin/compose/kotlin-clases-y-funciones#object)).
-- Lo normal es usar el `modifier` del parámetro **solo una vez**, en la raíz. Los hijos llevan su propio `Modifier`.
+- Lo normal es usar el `modifier` del parámetro **solo una vez**, en la raíz. Los hijos llevan su propio `Modifier`. En la pantalla de la cámara (27/11 y 30/11) se aplica tres veces, y si quien llama le pasa un `padding`, el visor lo recibe dos veces. Cómo evitarlo está en [Composables y layouts](/docs/2-dam/kotlin/compose/composables-y-layouts#práctica-rara-dos-column-en-vez-de-un-box).
 
 ## Guardar un `Modifier` en una variable
 
@@ -197,7 +198,23 @@ Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
 
 - El resto de parámetros del `TextField` no se ven en las capturas <Dudoso nota="El resto de parámetros del TextField del 07/10 no es visible." />.
 - En la ToDoApp se hizo lo mismo dentro del `Scaffold`, pero llamando a la variable **`modifier`**: `val modifier = Modifier.consumeWindowInsets(innerPadding).padding(innerPadding)`. Ojo: dentro de esa lambda, ese `modifier` **tapa** al parámetro `modifier` de la función, que deja de estar accesible ahí. Funciona, pero un nombre distinto (`contentModifier`) se lee mejor.
-- El final de esa línea sale cortado en varias capturas <Dudoso nota="El final de la línea consumeWindowInsets(...).padding(...) aparece cortado en varias capturas." />. Por qué van juntos `consumeWindowInsets` y `padding` lo verás en [Material 3](/docs/2-dam/kotlin/compose/material-3#scaffold).
+- El final de esa línea sale cortado <Dudoso nota="Se lee `.padding(inner`, compatible con `innerPadding`." />. Por qué van juntos `consumeWindowInsets` y `padding` lo verás en [Material 3](/docs/2-dam/kotlin/compose/material-3#scaffold).
+
+## Varios `padding` seguidos
+
+<DeClase fecha="27/11" proyecto="ToDoOfflineFirst" rama="login" />
+
+En el formulario de crear tarea, la `Column` lleva tres pasos que dejan hueco:
+
+```kotlin title="TaskCreateScreen.kt"
+modifier = Modifier
+    .fillMaxSize()
+    .padding(padding)
+    .padding(16.dp)
+    .imePadding(),
+```
+
+Los `padding` encadenados **se suman**: primero el hueco de las barras (el `padding` que da el `Scaffold`), después 16 dp de margen y, si está abierto, el del teclado.
 
 ## Practica
 
@@ -216,7 +233,7 @@ Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
 )`}
 />
 
-<Quiz titulo="Test: Modifier" descripcion="6 preguntas">
+<Quiz titulo="Test: Modifier" descripcion="7 preguntas">
   <Pregunta enunciado="Con `Modifier.padding(16.dp).background(Color.Red)`, ¿el fondo rojo cubre el padding?" explicacion="El padding va primero (más fuera): deja el hueco y el fondo se pinta solo dentro. Se comporta como un `margin` de CSS.">
     <Opcion>Sí, el fondo siempre cubre toda la caja.</Opcion>
     <Opcion correcta>No: el padding queda fuera del fondo.</Opcion>
@@ -239,6 +256,7 @@ Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
     <Opcion correcta>60 dp</Opcion>
     <Opcion>20 dp</Opcion>
   </Pregunta>
+  <Pregunta tipo="vf" enunciado="En `Modifier.padding(8.dp).padding(16.dp)`, el segundo `padding` sustituye al primero." respuesta={false} explicacion="Cada paso envuelve a los siguientes: se suman y quedan 24 dp por lado." />
   <Pregunta tipo="vf" enunciado="En `clickable`, el parámetro `onClick` es obligatorio." respuesta={true} explicacion="Salió el 09/10: sin `onClick` no compila." />
 </Quiz>
 

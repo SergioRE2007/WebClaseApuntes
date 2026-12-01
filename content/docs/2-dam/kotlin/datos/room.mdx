@@ -1,14 +1,15 @@
 ---
 title: "Room 3: entidades, DAO y base de datos con Hilt"
-description: "La base de datos local de Android como se dio el 13/11: Gradle con KSP y Hilt, @Entity, @Dao con @Insert, @Update y @Query, @Database, el módulo de Hilt y los errores que salieron."
+description: "La base de datos local de Android como se dio el 13/11 y el 16/11: Gradle con KSP y Hilt, @Entity, @Dao con Flow, @Delete y @Query, @Database, el módulo de Hilt, los mapeos entidad-modelo y los errores que salieron."
 icon: Database
 ---
 
-**Room** es la base de datos local de Android: por debajo es SQLite, pero en vez de escribir el SQL de las tablas y leer cursores a mano, escribes clases y anotaciones y Room genera el código al compilar. El 13/11 se montó desde cero en un proyecto nuevo, **Room**, con Room 3, KSP y Hilt.
+**Room** es la base de datos local de Android: por debajo es SQLite, pero en vez de escribir el SQL de las tablas y leer cursores a mano, escribes clases y anotaciones y Room genera el código al compilar. El 13/11 se montó desde cero en un proyecto nuevo, **Room**, con Room 3, KSP y Hilt. El 16/11 se repasó con la app de tareas (**ToDoOfflineFirst**) y se llevó a la **PokeApp2627**.
 
 <DeClase fecha="13/11" proyecto="Room" />
+<DeClase fecha="16/11" proyecto="ToDoOfflineFirst y PokeApp2627" />
 
-El paquete del proyecto es <Dudoso nota="En algunas capturas se lee com.turinglan.room; seguramente es un error de lectura.">`com.turingalan.room`</Dudoso>.
+El paquete del proyecto del 13/11 es <Dudoso nota="En algunas capturas se lee com.turinglan.room; seguramente es un error de lectura.">`com.turingalan.room`</Dudoso>.
 
 <Callout type="warn" title="Room 3 no se escribe igual que Room 2">
   En clase se usa **Room 3**: los artefactos son `androidx.room3:room3-runtime` y `room3-compiler`, y los imports, `androidx.room3.*` (no `androidx.room.*`). Casi todo lo que hay en internet es de Room 2, y algunas cosas, como `@Relation`, cambian.
@@ -19,6 +20,7 @@ El paquete del proyecto es <Dudoso nota="En algunas capturas se lee com.turingla
   - Preparar Gradle con el catálogo de versiones, KSP y Hilt.
   - Escribir una entidad, un DAO con `@Insert`, `@Update` y `@Query`, y la clase `@Database`.
   - Crear la base de datos con un módulo de Hilt y entender los errores de KSP.
+  - Observar una tabla con `Flow` y pasar de entidad a modelo con `toModel()` y `toEntity()`.
 </Callout>
 
 ## Las tres piezas
@@ -142,6 +144,7 @@ dependencies {
 - La versión de Kotlin del catálogo se lee como <Dudoso nota="En otra captura se lee 2.3.10; puede que el profesor la cambiara por el aviso «Kotlin 2.3.10 is available».">2.2.10</Dudoso>. El código que no es de clase de estas páginas está comprobado con Kotlin 2.4.
 - Las dependencias de Room se escribieron **directamente** en el build, sin pasar por el catálogo. Primero se intentó con una variable `$room_version` que nunca se llegó a declarar, y se cambió por `3.0.3` a mano.
 - `lifecycle-viewmodel-ktx` y `core-splashscreen` son para la Splash Screen de la segunda parte de la clase, que no es de este bloque.
+- El 16/11, ToDoOfflineFirst usa las mismas versiones de Room (3.0.3), KSP (2.3.12) y Hilt (2.60.1). Allí el runtime ya va por el catálogo (`libs.androidx.room3.runtime`) y el compilador sigue escrito a mano con `ksp("androidx.room3:room3-compiler:3.0.3")`. En la PokeApp2627 las dos líneas van a mano.
 
 ### Errores de Gradle que salieron
 
@@ -180,7 +183,7 @@ data class PokemonEntity(
 )
 ```
 
-- `tableName` fija el nombre de la tabla. Sin él, la tabla se llamaría como la clase. En unas capturas sale <Dudoso nota="En otras capturas aparece @Entity sin tableName.">`@Entity(tableName = "pokemon")`</Dudoso> y en otras no.
+- `tableName` fija el nombre de la tabla. Sin él, la tabla se llamaría como la clase. En unas capturas sale <Dudoso nota="En otras capturas aparece @Entity sin tableName.">`@Entity(tableName = "pokemon")`</Dudoso> y en otras no. En la PokeApp2627 y en ToDoOfflineFirst (16/11) el `tableName` se lee claro.
 - `@PrimaryKey` marca la clave primaria.
 - Un tipo **nulable** (`String?`) es una columna que admite `NULL`. Los no nulables son `NOT NULL`.
 - La entidad se llama `PokemonEntity` para no confundirla con el modelo `Pokemon` del resto de la app.
@@ -272,7 +275,7 @@ El nombre de la tabla va escrito tal cual. Los `:nombre` solo valen para valores
 </Comparar>
 
 <NoSeVio titulo="Las consultas corregidas">
-  Para seguir avanzando, el profesor **comentó las dos `@Query`** y así el build salió bien. No se ve la versión corregida del final de la clase.
+  Para seguir avanzando, el profesor **comentó las dos `@Query`** y así el build salió bien. La versión corregida de este proyecto no se ve. En los dos proyectos del 16/11 sí hay consultas que compilan, también con parámetro: están en [Room en las dos apps](#room-en-las-dos-apps-del-1611).
 </NoSeVio>
 
 Un error de Room en KSP hace fallar también el procesado de Hilt (*Processing did not complete*). En la lista de errores hay que leer **el primero**.
@@ -360,28 +363,35 @@ fun providesDatabase(@ApplicationContext context: Context): PokemonDatabase {
 }
 ```
 
-Sin `@Singleton`, Hilt ejecuta la función cada vez que alguien pide la base de datos o el DAO: se crearía una base nueva en cada inyección.
+El 13/11 no llevaba `@Singleton`: Hilt ejecuta la función cada vez que alguien pide la base de datos o el DAO, así que se crearía una base nueva en cada inyección.
 
   </Lado>
-  <Lado tipo="bien">
-
-<NoDadoEnClase inline />
+  <Lado tipo="bien" titulo="El 16/11 (ToDoOfflineFirst)">
 
 ```kotlin
 @Module
 @InstallIn(SingletonComponent::class)
-object DatabaseModule {
-    @Provides
-    @Singleton
-    fun providesDatabase(@ApplicationContext context: Context): PokemonDatabase =
-        Room.databaseBuilder<PokemonDatabase>(context = context, name = "pokemon_db").build()
+class DatabaseModule {
 
     @Provides
-    fun providesPokemonDao(db: PokemonDatabase): PokeDao = db.pokemonDao()
+    @Singleton
+    fun provideDatabase(
+        @ApplicationContext
+        context: Context,
+    ): AppDatabase {
+        val db = Room.databaseBuilder<AppDatabase>(
+            context = context,
+            name = "todoapp-db"
+        ).build()
+        return db
+    }
+
+    @Provides
+    fun provideTaskDao(db: AppDatabase): TaskDao = db.taskDao()
 }
 ```
 
-Con `@Singleton` hay una sola base de datos para toda la app. El DAO no lo necesita: sale siempre de esa misma base. Con `object` no hace falta crear instancias del módulo.
+Con `@Singleton` hay una sola base de datos para toda la app. El DAO no lo lleva: sale siempre de esa misma base.
 
   </Lado>
 </Comparar>
@@ -392,22 +402,314 @@ Para que Hilt funcione hacen falta además la `Application` con `@HiltAndroidApp
   En la misma clase el build falló a la vez por las consultas de Room y por Hilt (*Processing did not complete* en `MainViewModel`). Se añadió `@Inject constructor()` al ViewModel, porque un `@HiltViewModel` lo necesita **aunque no tenga parámetros**, y se comentaron las consultas. No se ve si el profesor explicó cuál de los dos arreglos quitaba cada error.
 </Callout>
 
+## Room en las dos apps del 16/11
+
+<DeClase fecha="16/11" proyecto="ToDoOfflineFirst" rama="development" nota="repaso de un proyecto ya hecho" />
+<DeClase fecha="16/11" proyecto="PokeApp2627" rama="offlinefirst" nota="escrito en directo" />
+
+Las piezas son las mismas, con algunas cosas nuevas: claves con `autoGenerate`, consultas que devuelven `Flow`, `@Delete`, `@Singleton` y las funciones que pasan de entidad a modelo.
+
+### La entidad: autoGenerate y el id Long
+
+<Tabs items={['TaskEntity (ToDoOfflineFirst)', 'PokemonEntity (PokeApp2627)']}>
+  <Tab value="TaskEntity (ToDoOfflineFirst)">
+
+```kotlin title="features/task/data/local/model/TaskEntity.kt"
+@Entity(tableName = "task")
+data class TaskEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long,
+    val subject:String,
+    val description:String?,
+    val done:Boolean,
+)
+```
+
+  </Tab>
+  <Tab value="PokemonEntity (PokeApp2627)">
+
+```kotlin title="features/pokemon/data/local/model/PokemonEntity.kt"
+@Entity(tableName = "pokemon")
+data class PokemonEntity(
+    @PrimaryKey(autoGenerate = false)
+    val id:Long,
+    val name:String,
+    val imageUrl:String?
+)
+```
+
+  </Tab>
+</Tabs>
+
+- `autoGenerate = true` en las tareas: el id lo pone la base de datos, siempre que la entidad llegue con `id = 0` (si llega con otro número, se usa ese). `autoGenerate = false` en los pokémon: el id viene de la API.
+- La entidad de la PokeApp se empezó llamando `Pokemon` y se renombró a `PokemonEntity`, <Dudoso nota="El motivo es una deducción, no se dice en las capturas.">seguramente porque el modelo de la app ya se llama `Pokemon`</Dudoso>.
+
+### El DAO: suspend o Flow
+
+<Tabs items={['TaskDao (ToDoOfflineFirst)', 'PokemonDao (PokeApp2627)']}>
+  <Tab value="TaskDao (ToDoOfflineFirst)">
+
+```kotlin title="features/task/data/local/TaskDao.kt"
+@Dao
+interface TaskDao {
+
+    @Insert
+    suspend fun insert(entity: TaskEntity)
+
+    @Query("SELECT * FROM task WHERE id = :id")
+    suspend fun readById(id:Long): TaskEntity?
+
+    @Delete
+    suspend fun delete(entity:TaskEntity): Int
+
+    @Query("SELECT * FROM task")
+    suspend fun readAll():List<TaskEntity>
+
+    @Query("SELECT * FROM task")
+    fun observeAll(): Flow<List<TaskEntity>>
+}
+```
+
+  </Tab>
+  <Tab value="PokemonDao (PokeApp2627)">
+
+```kotlin title="features/pokemon/data/local/PokemonDao.kt"
+@Dao
+interface PokemonDao {
+
+    @Insert
+    suspend fun create(pokemons: List<PokemonEntity>)
+
+    @Insert
+    suspend fun create(pokemon: PokemonEntity)
+
+    @Query("SELECT * FROM pokemon")
+    fun observeAll(): Flow<List<PokemonEntity>>
+
+    @Query("SELECT * FROM pokemon WHERE id = :id")
+    fun observeOneById(id:Long):Flow<PokemonEntity>
+}
+```
+
+  </Tab>
+</Tabs>
+
+- Las operaciones **puntuales** son `suspend`: se hacen una vez y acaban (`insert`, `delete`, `readById`, `readAll`).
+- Las que **observan** devuelven `Flow` y **no** llevan `suspend`: el `Flow` vuelve a emitir cuando cambia la tabla (`observeAll`, `observeOneById`).
+- `@Delete` borra la fila que tiene la clave primaria de la entidad que recibe y aquí devuelve un `Int`, el número de filas borradas.
+- `@Insert` puede devolver el `Long` del id generado. En `TaskDao` se escribió un momento `:Long` y se quitó.
+- `readById` devuelve `TaskEntity?`: si no hay ninguna tarea con ese id, da `null`.
+- En la PokeApp, más tarde, el primer `@Insert` se ve como <Dudoso nota="Los paréntesis están vacíos, con el cursor dentro, y en las capturas siguientes el DAO ya no se ve: no se sabe si acabó con onConflict.">`@Insert()`</Dudoso>.
+
+<Comparar titulo="Observar una fila que puede no existir">
+  <Lado tipo="evitar" titulo="Lo que se escribió (PokeApp)">
+
+```kotlin
+@Query("SELECT * FROM pokemon WHERE id = :id")
+fun observeOneById(id:Long):Flow<PokemonEntity>
+```
+
+La interfaz de arriba promete `Flow<Pokemon?>`, pero este `Flow` no admite nulos: si no existe ese id, no hay ninguna entidad que emitir y, el `Flow` falla con una excepción al recogerlo.
+
+  </Lado>
+  <Lado tipo="bien" titulo="Mejor así">
+
+<NoDadoEnClase inline />
+
+```kotlin
+@Query("SELECT * FROM pokemon WHERE id = :id")
+fun observeOneById(id: Long): Flow<PokemonEntity?>
+```
+
+Si no existe, emite `null`. Al pasarlo a modelo hay que usar `?.`: `.map { it?.toModel() }`.
+
+  </Lado>
+</Comparar>
+
+### La base y los módulos
+
+```kotlin title="core/AppDatabase.kt (ToDoOfflineFirst)"
+@Database(
+    entities = [TaskEntity::class],
+    version = 1
+)
+abstract class AppDatabase(): RoomDatabase() {
+    abstract fun taskDao(): TaskDao
+}
+```
+
+```kotlin title="core/data/PokemonDatabase.kt (PokeApp2627)"
+@Database(
+    entities = [PokemonEntity::class,],
+    version = 1
+)
+abstract class PokemonDatabase() : RoomDatabase() {
+
+    abstract fun pokemonDao(): PokemonDao
+}
+```
+
+```kotlin title="core/di/DatabaseModule.kt (PokeApp2627)"
+@Module
+@InstallIn(SingletonComponent::class)
+class DatabaseModule {
+
+    @Provides
+    @Singleton
+    fun providesDatabase(
+        @ApplicationContext context: Context
+    ): PokemonDatabase = Room.databaseBuilder<PokemonDatabase>(
+            context = context,
+            name = "pokemon-db"
+        ).build()
+}
+```
+
+- Los `@Provides` de Room van en su propio módulo, `DatabaseModule` (una `class`), y los `@Binds` de las interfaces propias en `AppModule` (una `interface`).
+- `providesDatabase` se escribió primero con llaves y `val db = ...`, y después con cuerpo de expresión (`=`). Hacen lo mismo.
+- `AppDatabase.kt` está en la carpeta `core`, pero su `package` es el de `features.task.data.local`. El IDE lo subraya.
+
+<NoSeVio titulo="El @Provides del PokemonDao">
+  En el `DatabaseModule` de la PokeApp se empieza a escribir otra función y la captura se corta en `@P`. El equivalente de ToDoOfflineFirst sí se ve: es `provideTaskDao`, que está más arriba.
+</NoSeVio>
+
+### De entidad a modelo y al revés
+
+La entidad solo la conoce la capa local: el resto de la app trabaja con el modelo (`Task`, `Pokemon`). La conversión se hace con **funciones de extensión**, en el mismo archivo que la entidad, una por objeto y otra por lista.
+
+<Tabs items={['ToDoOfflineFirst', 'PokeApp2627']}>
+  <Tab value="ToDoOfflineFirst">
+
+```kotlin title="TaskEntity.kt"
+fun List<TaskEntity>.toModel():List<Task> {
+    return this.map(TaskEntity::toModel)
+}
+
+fun Task.toEntity(): TaskEntity {
+    return TaskEntity(
+        id = this.id,
+        subject = this.subject,
+        description = this.description,
+        done = this.isCompleted
+    )
+}
+
+fun TaskEntity.toModel():Task {
+    return Task(
+        id = this.id,
+        subject = this.subject,
+        description = this.description,
+        isCompleted = this.done
+    )
+}
+```
+
+  </Tab>
+  <Tab value="PokeApp2627">
+
+```kotlin title="PokemonEntity.kt"
+fun PokemonEntity.toModel(): Pokemon {
+    return Pokemon(
+        id = this.id.toInt(),
+        name = this.name,
+        pokemonImageUrl = this.imageUrl,
+    )
+}
+
+fun List<PokemonEntity>.toModel() = this.map(PokemonEntity::toModel)
+
+fun Pokemon.toEntity(): PokemonEntity {
+    return PokemonEntity(
+        id = this.id.toLong(),
+        name = this.name,
+        imageUrl = this.pokemonImageUrl,
+    )
+}
+
+fun List<Pokemon>.toEntity() = this.map(Pokemon::toEntity)
+```
+
+  </Tab>
+</Tabs>
+
+- La función de la lista reutiliza la del objeto con una **referencia a función**: `this.map(PokemonEntity::toModel)` es lo mismo que `this.map { it.toModel() }`.
+- Los nombres no tienen por qué coincidir: `done` e `isCompleted`, `imageUrl` y `pokemonImageUrl`.
+- En la PokeApp, `id = this.id` dio error: la entidad tiene `Long` y el modelo `Int`, y Kotlin no los convierte solo. Se arregló con `toInt()` y `toLong()`. Lo más cómodo es usar el mismo tipo en los dos sitios, para no convertir en cada capa.
+
+### El DataSource con Room
+
+```kotlin title="features/task/data/local/TaskLocalDataSource.kt (ToDoOfflineFirst)"
+class TaskLocalDataSource @Inject constructor(
+    private val taskDao: TaskDao
+): TaskDataSource {
+    override val tasks: Flow<List<Task>> = taskDao.observeAll()
+        .map(List<TaskEntity>::toModel)
+
+    override fun observeOne(id: Long): Flow<Task?> {
+        TODO("Not yet implemented")
+    }
+
+    override suspend fun create(task: Task) {
+        withContext(Dispatchers.IO) {
+            taskDao.insert(task.toEntity())
+        }
+    }
+
+    override suspend fun update(task: Task) {
+        TODO("Not yet implemented")
+    }
+    // no se llega a ver delete
+```
+
+Aquí hay **dos `map` distintos**. El del `Flow` (`kotlinx.coroutines.flow.map`) transforma cada emisión, que es una lista entera de entidades. El de la lista, que está dentro de `toModel()`, transforma cada elemento. El `Flow` sube así por el repositorio y solo se convierte en estado en el ViewModel, con `stateIn` (ver [Flow y stateIn](/docs/2-dam/kotlin/datos/flow-y-statein)).
+
+`withContext(Dispatchers.IO)` se ve en `create`. En el `save` de la PokeApp se llama al DAO sin él: las dos formas funcionan, porque Room ya ejecuta las funciones `suspend` fuera del hilo principal.
+
+<NoSeVio titulo="Lo que falta de ToDoOfflineFirst">
+  No se ven el cuerpo de `delete` en `TaskLocalDataSource`, los de `update` y `delete` en `TaskRepositoryImpl` ni la clase `Task`. `TaskListViewModel` tiene `onDelete(id)`, pero en la pantalla está `onDelete = { }` vacío: el borrado no está conectado.
+</NoSeVio>
+
+<Callout type="warn" title="Cosas de este código que no conviene copiar">
+  - `observeOne` y `update` con `TODO("Not yet implemented")`: si alguien los llama, la app se cae con `NotImplementedError`.
+  - `delete` es distinto en cada capa: `delete(entity): Int` en el DAO, `delete(id): Boolean` en el DataSource y `delete(id)` sin retorno en el repositorio.
+  - `@Insert` sin estrategia de conflicto para datos que se vuelven a descargar. Lo que pasó en la PokeApp está en [Offline-first](/docs/2-dam/kotlin/datos/offline-first).
+</Callout>
+
+### Errores de Room que salieron el 16/11
+
+<Accordions type="multiple">
+  <Accordion title="Abstract DAO function must be annotated with one and only one of the following annotations">
+    Se compiló la PokeApp con `observeAll()` sin su `@Query` y falló KSP. Todo método abstracto del DAO necesita **una y solo una** de estas anotaciones: `@Insert`, `@Delete`, `@Query`, `@Update`, `@Upsert` o `@RawQuery`. Al volver a poner `@Query("SELECT * FROM pokemon")`, compiló. En la captura el mensaje sale cortado por el principio (`bstract DAO function...`).
+  </Accordion>
+  <Accordion title="IllegalStateException: Room cannot verify the data integrity">
+    El mensaje sigue con *Looks like you've changed schema but forgot to update the version number*. Pasa cuando cambias las entidades y no la `version` del `@Database`: Room lo detecta al abrir la base (`checkIdentity`). El 16/11 se ve en el Logcat de un emulador, con líneas del 13/11. En otro dispositivo, sin base antigua, la misma app funciona. No se ve qué cambio lo provocó ni cómo se resolvió en ese emulador. Mientras desarrollas, si los datos te dan igual, lo más rápido es desinstalar la app (no salió en clase).
+  </Accordion>
+</Accordions>
+
 ## Ver la base de datos: Database Inspector
 
-<DeClase fecha="16/11" proyecto="PokeApp2627" />
+<DeClase fecha="16/11" proyecto="ToDoOfflineFirst y PokeApp2627" />
 
-Con la app ejecutándose en el emulador, **View → Tool Windows → App Inspection** abre el **Database Inspector**: lista las bases de la app y deja ver sus tablas en tiempo real. El 16/11 se ve la base `pokemon-db` de la PokeApp con su tabla `pokemon` (`id`, `name`, `imageUrl`) llena de pokémon, y también la tabla interna `room_master_table`, que crea Room.
+Con la app ejecutándose, **View → Tool Windows → App Inspection** abre el **Database Inspector**: lista las bases de la app y deja ver sus tablas en tiempo real.
+
+| Base | Tabla | Columnas |
+| --- | --- | --- |
+| `todoapp-db` | `task` | `id INTEGER NOT NULL`, `subject TEXT NOT NULL`, `description TEXT`, `done INTEGER NOT NULL` |
+| `pokemon-db` | `pokemon` (20 filas) | `id INTEGER NOT NULL`, `name TEXT NOT NULL`, `imageUrl TEXT` |
+
+- En las dos sale también la tabla interna `room_master_table`, que crea Room.
+- Un `Boolean` de Kotlin se guarda como `INTEGER` (0 o 1), y tanto `Int` como `Long` son `INTEGER`.
+- En `todoapp-db` se crea una tarea en la app y la tabla pasa a tener dos filas.
 
 Es la forma más rápida de comprobar si los datos se están guardando de verdad. La PokeApp leyendo de Room está en [Offline-first](/docs/2-dam/kotlin/datos/offline-first).
 
 ## Lo que no se dio de Room <NoDadoEnClase inline />
 
-En clase solo hubo una tabla y funciones `suspend`. Para el proyecto hacen falta, y están explicadas en [Room con relaciones](/docs/2-dam/kotlin/para-el-proyecto/room-relaciones) y [Room como fuente de verdad](/docs/2-dam/kotlin/para-el-proyecto/offline-first):
+En clase cada base tuvo una sola tabla. Esto no salió, y está explicado en [Room con relaciones](/docs/2-dam/kotlin/para-el-proyecto/room-relaciones) y [Room como fuente de verdad](/docs/2-dam/kotlin/para-el-proyecto/offline-first):
 
-- **Consultas que devuelven `Flow`**, para que la pantalla se actualice sola cuando cambia la tabla. Esas no llevan `suspend`.
 - **Relaciones** entre tablas (no salieron en ninguna clase): `ForeignKey`, `@Embedded` y `@Relation`. En Room 3, `@Relation` se escribe con `parentColumns = ["id"]` y `entityColumns = ["categoriaId"]`, en plural y con corchetes; la forma de Room 2 (`parentColumn = "id"`) da el error *Cannot have empty 'parentColumns' in @Relation*.
-- `@Upsert` (insertar o actualizar) y `@Delete`.
-- **Migraciones**: si cambias una entidad, hay que subir `version`. En desarrollo basta con desinstalar la app.
+- `@Upsert` (insertar o actualizar) y `onConflict` usados en el código. `@Upsert` solo se leyó en el mensaje de error de KSP.
+- **Migraciones**: si cambias una entidad, hay que subir `version` y decirle a Room cómo pasar de una versión a otra. Solo se vio el error. En desarrollo basta con desinstalar la app.
 
 ## Practica
 
@@ -456,6 +758,22 @@ interface PokeDao {
     <Opcion>Nada, Room ya es único</Opcion>
   </Pregunta>
   <Pregunta tipo="vf" enunciado="Un `@HiltViewModel` sin parámetros no necesita `@Inject constructor()`." respuesta={false} explicacion="Lo necesita siempre. El 13/11, cuando falló el build, se le añadió `@Inject constructor()` a `MainViewModel`, que no tenía parámetros." />
+  <Pregunta enunciado="¿Cómo se declara en el DAO una consulta que observa la tabla?" explicacion="Las que observan devuelven `Flow` y no llevan `suspend`. `suspend` es para las operaciones puntuales.">
+    <Opcion>`suspend fun observeAll(): List<TaskEntity>`</Opcion>
+    <Opcion correcta>`fun observeAll(): Flow<List<TaskEntity>>`</Opcion>
+    <Opcion>`fun observeAll(): List<TaskEntity>`</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="¿Por qué `PokemonEntity` lleva `autoGenerate = false` y `TaskEntity`, `true`?" explicacion="El id de un pokémon viene de la API; el de una tarea lo pone la base de datos al insertarla.">
+    <Opcion>Porque una tabla solo puede tener 20 filas con `autoGenerate`</Opcion>
+    <Opcion correcta>Porque el id del pokémon lo da la API y el de la tarea lo pone la base</Opcion>
+    <Opcion>Porque `autoGenerate` solo vale con `Int`</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="La app se cae con `Room cannot verify the data integrity`. ¿Qué ha pasado?" explicacion="Room guarda qué esquema tiene la base. Si cambias las entidades y no la `version`, al abrirla ve que no coincide.">
+    <Opcion>Falta el permiso de INTERNET</Opcion>
+    <Opcion correcta>Ha cambiado el esquema y no se ha cambiado `version`</Opcion>
+    <Opcion>Un método del DAO no lleva anotación</Opcion>
+  </Pregunta>
+  <Pregunta tipo="vf" enunciado="En el `DatabaseModule` del 16/11, el `@Provides` de la base lleva `@Singleton` y el del DAO no." respuesta={true} explicacion="El DAO sale siempre de la misma base, así que basta con que la base sea única." />
 </Quiz>
 
 <Flashcards titulo="Repaso: Room 3">
@@ -467,6 +785,12 @@ interface PokeDao {
   <Tarjeta frente="`:id` en una `@Query`">Se sustituye por el parámetro `id` de la función. Solo vale para valores, no para tablas.</Tarjeta>
   <Tarjeta frente="`@Database(entities, version)`">Sobre una `abstract class` que hereda de `RoomDatabase()`, con un `abstract fun` por DAO.</Tarjeta>
   <Tarjeta frente="`ksp(...)` frente a `implementation(...)`">`ksp` para los compiladores que generan código (Room, Hilt). `implementation` para lo que va dentro de la app.</Tarjeta>
+  <Tarjeta frente="`@PrimaryKey(autoGenerate = true)`">El id lo pone la base. Con `false` lo pones tú (por ejemplo, si viene de la API).</Tarjeta>
+  <Tarjeta frente="`suspend` o `Flow` en el DAO">`suspend` para las operaciones puntuales. `Flow`, sin `suspend`, para observar la tabla.</Tarjeta>
+  <Tarjeta frente="`@Delete`">Borra la fila con la clave primaria de la entidad. Puede devolver un `Int`: las filas borradas.</Tarjeta>
+  <Tarjeta frente="`toModel()` y `toEntity()`">Funciones de extensión que pasan de entidad a modelo y al revés, por objeto y por lista.</Tarjeta>
+  <Tarjeta frente="`Room cannot verify the data integrity`">Has cambiado las entidades y no la `version` del `@Database`.</Tarjeta>
+  <Tarjeta frente="Error de KSP: one and only one of the following annotations">Un método del DAO no lleva su anotación (`@Insert`, `@Query`...).</Tarjeta>
   <Tarjeta frente="Database Inspector">View → Tool Windows → App Inspection. Enseña las tablas de Room con la app en marcha.</Tarjeta>
 </Flashcards>
 
@@ -507,7 +831,7 @@ data class TaskEntity(
   3. El módulo de Hilt que crea la base de datos (con el nombre `task_db`) y da el DAO, sin olvidar que solo debe haber una base de datos.
 
   <Pista>Para las completadas: `WHERE isCompleted = 1`. En SQLite los `Boolean` se guardan como 0 y 1.</Pista>
-  <Pista>Es igual que el `AppModule` de clase, con `@Singleton` en la base de datos.</Pista>
+  <Pista>Es igual que el `DatabaseModule` del 16/11: `@Singleton` en la base de datos y no en el DAO.</Pista>
 
   <Solucion>
 
@@ -542,7 +866,7 @@ object DatabaseModule {
 }
 ```
 
-  Los imports de Room son de `androidx.room3` (`Dao`, `Insert`, `Update`, `Query`, `Database`, `Room`, `RoomDatabase`). El `@Singleton` y el `exportSchema = false` no se pusieron en clase, pero conviene ponerlos.
+  Los imports de Room son de `androidx.room3` (`Dao`, `Insert`, `Update`, `Query`, `Database`, `Room`, `RoomDatabase`). El `@Singleton` de la base es como el del 16/11; el `exportSchema = false` y el `object` no se usaron en clase. Esta tabla usa el nombre `isCompleted`: en la `TaskEntity` de clase la columna se llama `done`.
 
   </Solucion>
 </Ejercicio>
@@ -552,7 +876,7 @@ object DatabaseModule {
 <Glosario titulo="Conceptos clave">
   <Termino nombre="Room">Base de datos local de Android sobre SQLite, con clases y anotaciones en vez de SQL a mano.</Termino>
   <Termino nombre="Entity">Una `data class` con `@Entity` que es una tabla.</Termino>
-  <Termino nombre="DAO">La interfaz con `@Insert`, `@Update` y `@Query`. Room escribe su implementación.</Termino>
+  <Termino nombre="DAO">La interfaz con `@Insert`, `@Update`, `@Delete` y `@Query`. Room escribe su implementación.</Termino>
   <Termino nombre="@Database">La clase abstracta que hereda de `RoomDatabase` y da los DAO.</Termino>
   <Termino nombre="KSP">El procesador que lee las anotaciones y genera código al compilar. Lo usan Room y Hilt.</Termino>
   <Termino nombre="@ApplicationContext">Calificador de Hilt para recibir el `Context` de la aplicación.</Termino>

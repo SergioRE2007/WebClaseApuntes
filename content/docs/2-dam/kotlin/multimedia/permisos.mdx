@@ -1,0 +1,454 @@
+---
+title: "Permisos en ejecución con Accompanist"
+description: "Declarar permisos en el manifest y pedirlos con la app en marcha: rememberPermissionState para la cámara, rememberMultiplePermissionsState para la ubicación y el botón que navega a la cámara. Clase del 27/11."
+icon: ShieldCheck
+---
+
+import { SimuladorPermiso } from '@/components/temas/multimedia/simulador-permiso';
+
+Para usar internet basta con declarar el permiso en el manifest. Para la cámara o la ubicación **no basta**: son permisos delicados y el usuario tiene que aceptarlos con la app abierta. En clase se hizo con **Accompanist Permissions**, una librería de Google que da esos permisos como estado de Compose.
+
+<DeClase fecha="27/11" proyecto="ToDoOfflineFirst" rama="login" />
+
+<Callout type="idea" title="Lo que vas a aprender">
+  - Los dos pasos de un permiso delicado: declararlo y pedirlo.
+  - Pedir uno con `rememberPermissionState` y varios con `rememberMultiplePermissionsState`.
+  - Por qué la petición va en un `onClick` y no en la composición.
+  - Qué pasa cuando el usuario dice que no.
+  - Volver atrás cuando la tarea se ha guardado.
+</Callout>
+
+## Los dos pasos
+
+| Paso | Dónde | Si falta |
+| --- | --- | --- |
+| **Declararlo** | `AndroidManifest.xml` | El sistema lo deniega sin enseñar el diálogo |
+| **Pedirlo** | En Kotlin, con la app en marcha | El permiso no llega a concederse |
+
+Permisos como `INTERNET` son **normales**: se conceden al instalar y solo necesitan el primer paso. `CAMERA`, `ACCESS_COARSE_LOCATION` y `ACCESS_FINE_LOCATION` son **peligrosos** (así los llama Android) y necesitan los dos. Esta explicación no se lee en las capturas: se añade aquí.
+
+## 1. La dependencia
+
+```kotlin title="app/build.gradle.kts"
+// Permisos
+implementation(libs.accompanist.permissions)
+```
+
+Primero se escribió con el texto entero, `com.google.accompanist:accompanist-permissions:0.37.3`. Después se pasó al catálogo y se sincronizó otra vez.
+
+<NoSeVio titulo="libs.versions.toml">
+  El catálogo de ToDoOfflineFirst no se abre. La versión se sabe porque Android Studio la enseña junto al alias.
+</NoSeVio>
+
+## 2. El manifest
+
+```xml title="AndroidManifest.xml"
+<uses-feature
+    android:name="android.hardware.camera"
+    android:required="false" />
+
+<uses-permission android:name="android.permission.INTERNET"/>
+<uses-permission android:name="android.permission.CAMERA" />
+
+<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+```
+
+`INTERNET` ya estaba. Al añadir `CAMERA`, el IDE avisa:
+
+```text
+Permission exists without corresponding hardware
+<uses-feature android:name="android.hardware.camera" android:required="false" /> tag
+```
+
+Con el arreglo rápido **Add uses-feature tag** se añade la etiqueta. `required="false"` quiere decir que la app usa la cámara, pero **se puede instalar** en un dispositivo que no tenga.
+
+## 3. Un permiso: la cámara
+
+En la versión **sin estado** de `TaskCreateScreen`, que es `private` y lleva `@OptIn(ExperimentalPermissionsApi::class)`:
+
+<Recorrido
+  titulo="features/task/ui/TaskCreateScreen.kt (fragmento)"
+  lenguaje="kotlin"
+  codigo={`val cameraPermissionState = rememberPermissionState(android.Manifest.permission.CAMERA)
+
+Button(
+    modifier = Modifier.fillMaxWidth(),
+    onClick = {
+        if (cameraPermissionState.status.isGranted) {
+            toCamera()
+        }
+        else {
+            cameraPermissionState.launchPermissionRequest()
+        }
+    },
+    enabled = !isCreating,
+) {
+    Text("Attach photo from camera")
+}`}
+>
+  <Paso lineas="1" titulo="El permiso, como estado">
+    `rememberPermissionState` recuerda el estado del permiso. Cuando el usuario responde, el estado cambia y Compose recompone.
+  </Paso>
+  <Paso lineas="6-8" titulo="Ya está concedido">
+    `status.isGranted` es `true`: se navega a la pantalla de la cámara con el callback `toCamera`.
+  </Paso>
+  <Paso lineas="9-11" titulo="Todavía no">
+    `launchPermissionRequest()` pide al sistema que enseñe el diálogo. No devuelve la respuesta: se verá en `status`.
+  </Paso>
+  <Paso lineas="13" titulo="Mientras se guarda">
+    Si la tarea se está creando, el botón se desactiva.
+  </Paso>
+</Recorrido>
+
+Al probarlo sale el diálogo «¿Permitir que ToDoOfflineFirst haga fotos y grabe vídeos?», con tres respuestas: **Mientras se usa la aplicación**, **Solo esta vez** y **No permitir**. Después se miran los permisos de la app en los ajustes del móvil y la cámara queda en «Preguntar siempre».
+
+<Callout type="warn" title="La petición no va en la composición">
+  La guía de Accompanist lo avisa: `launchPermissionRequest()` se llama desde un `onClick` o desde un efecto (`LaunchedEffect`), nunca directamente en el cuerpo del composable, que se puede ejecutar muchas veces.
+</Callout>
+
+<Callout title="API experimental">
+  Hace falta `@OptIn(ExperimentalPermissionsApi::class)`. En clase se añadió con el arreglo rápido del IDE. `isGranted` es una propiedad de extensión y necesita su import, `com.google.accompanist.permissions.isGranted`.
+</Callout>
+
+### Prueba las respuestas
+
+<SimuladorPermiso />
+
+La demo enseña tres cosas:
+
+- Después de aceptar, **no se navega solo**: el código de clase solo comprueba el permiso al pulsar, así que hay que pulsar otra vez.
+- «Solo esta vez» caduca: al volver más tarde, hay que pedirlo de nuevo.
+- Desde Android 11, si se deniega **dos veces**, el sistema deja de enseñar el diálogo y el botón parece no hacer nada.
+
+<NoSeVio titulo="Denegar dos veces">
+  En clase no se prueba qué pasa si el permiso se deniega dos veces. Lo de la demo es el comportamiento normal de Android.
+</NoSeVio>
+
+## 4. Varios permisos: la ubicación
+
+```kotlin title="features/task/ui/TaskCreateScreen.kt (fragmento)"
+val mapPermissionState = rememberMultiplePermissionsState(listOf(android.Manifest.permission.ACCESS_COARSE_LOCATION,
+    android.Manifest.permission.ACCESS_FINE_LOCATION))
+```
+
+El botón «Use Location!» se hizo duplicando el de la cámara. **Se borró a las 09:28**, pero es el ejemplo de clase para varios permisos:
+
+```kotlin title="onClick del botón de ubicación (borrado después)"
+onClick = {
+    if (mapPermissionState.allPermissionsGranted) {
+        // Se abre la camara (navegamos al destino
+    }
+    else {
+        mapPermissionState.launchMultiplePermissionRequest()
+    }
+},
+```
+
+El comentario es el del botón de la cámara, que se quedó al copiar. La tilde de <Dudoso>«camara»</Dudoso> no se lee bien.
+
+| | Un permiso | Varios |
+| --- | --- | --- |
+| Recordar | `rememberPermissionState(permiso)` | `rememberMultiplePermissionsState(listOf(...))` |
+| ¿Concedido? | `status.isGranted` | `allPermissionsGranted` |
+| Pedir | `launchPermissionRequest()` | `launchMultiplePermissionRequest()` |
+
+<Callout type="error" title="Salió en clase: los nombres cambian">
+  Al copiar el botón quedaron en rojo `status.isGranted` y `launchPermissionRequest()`, porque el estado de **varios** permisos no los tiene. Se cambiaron por los de la tercera columna.
+</Callout>
+
+### Aproximada y precisa
+
+Se piden `COARSE` (aproximada) y `FINE` (precisa) **juntos**, y el usuario puede dar solo la aproximada. Entonces `allPermissionsGranted` es `false`. En clase se probó: el primer diálogo deja elegir entre Precisa y Aproximada, y después sale otro, «¿Cambiar el acceso a la ubicación de ToDoOfflineFirst de aproximada a precisa?».
+
+<NoDadoEnClase titulo="Usar la ubicación">
+  Solo se pidió el permiso. Leer la posición del móvil no ha salido en ninguna clase.
+</NoDadoEnClase>
+
+## 5. Explicar para qué se pide: `shouldShowRationale`
+
+Este código es un fragmento de la **guía de Accompanist** que se enseñó el 27/11. El proyecto de clase no lo usa.
+
+```kotlin title="Guía de Accompanist (documentación)"
+val textToShow = if (cameraPermissionState.status.shouldShowRationale) {
+    "The camera is important for this app. Please grant the permission" // el final sale cortado
+} else {
+    "Camera permission required for this feature to be available. " +
+        "Please grant the permission"
+}
+Text(textToShow)
+Button(onClick = { cameraPermissionState.launchPermissionRequest() }) {
+    Text("Request permission")
+}
+```
+
+`shouldShowRationale` es `true` cuando el usuario ya ha denegado y conviene explicarle para qué hace falta. La guía avisa de una limitación: **no se puede distinguir** entre «es la primera vez que se pide» y «no quiere que se le vuelva a preguntar».
+
+## 6. Del botón a la pantalla de la cámara
+
+`toCamera` es un callback que llega desde el grafo de navegación y pasa por las dos `TaskCreateScreen`:
+
+```kotlin title="core/ui/navigation (fragmentos)"
+// Routes.kt
+@Serializable
+object TaskCamera:Routes("task_camera")
+
+// MainNavigation.kt
+private fun NavHostController.toCamera() = this.navigate(Routes.TaskCamera)
+
+private fun NavGraphBuilder.taskCameraScreen(
+    back:()->Unit,
+) {
+    composable<Routes.TaskCamera> {
+        TaskCameraScreen(onBack = back)
+    }
+}
+```
+
+Al montar el grafo se pasa la función como referencia: `toCamera = navController::toCamera`, que vale como `() -> Unit`. La navegación completa está en [Navegación](/docs/2-dam/kotlin/arquitectura/navegacion).
+
+<Callout type="error" title="Salió en clase: Function invocation 'toCamera()' expected.">
+  Al escribir `camera = toCamera` dentro de `taskFeature`, cuando `toCamera` aún no era un parámetro, lo único con ese nombre era la función de extensión de `NavHostController`. Se arregló añadiendo el parámetro `toCamera:()->Unit` a `taskFeature`.
+</Callout>
+
+## 7. Volver atrás al guardar
+
+En el mismo archivo se ve la versión **con estado**. La vuelta atrás ya estaba escrita al abrirlo:
+
+```kotlin title="features/task/ui/TaskCreateScreen.kt"
+@Composable
+fun TaskCreateScreen(
+    viewModel: TaskCreateViewModel = hiltViewModel(),
+    onBack:()->Unit,
+    toCamera:()->Unit,
+) {
+
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    when(uiState) {
+        TaskCreateUiState.Created -> {
+            LaunchedEffect(Unit) {
+                onBack()
+            }
+        }
+        TaskCreateUiState.Creating -> {
+            TaskCreateScreen(
+                onBack = onBack,
+                toCamera = toCamera,
+                onSaveTask = viewModel::onSaveTask,
+                subjectState = viewModel.subjectState,
+                descriptionState = viewModel.descriptionState,
+                isCreating = true,
+            )
+        }
+        TaskCreateUiState.Initial -> {
+            TaskCreateScreen(
+                onBack = onBack,
+                toCamera = toCamera,
+                onSaveTask = viewModel::onSaveTask,
+                subjectState = viewModel.subjectState,
+                descriptionState = viewModel.descriptionState,
+            )
+        }
+    }
+}
+```
+
+Cuando el estado pasa a `Created`, la tarea ya está guardada y se vuelve a la lista. `onBack()` va dentro de `LaunchedEffect(Unit)` porque navegar es un **efecto**: así se ejecuta una vez al entrar en esa rama y no en cada recomposición. Más en [Estados de pantalla](/docs/2-dam/kotlin/arquitectura/estados-de-pantalla).
+
+<NoSeVio titulo="TaskCreateViewModel">
+  El ViewModel de este proyecto no se ve. `uiState`, `subjectState`, `descriptionState` y `onSaveTask` se conocen por cómo se usan en la pantalla.
+</NoSeVio>
+
+## Para no copiarlo sin pensar
+
+<Comparar titulo="Permisos que se declaran y no se usan">
+  <Lado tipo="evitar">
+
+```xml
+<uses-permission android:name="android.permission.CAMERA" />
+
+<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+```
+
+Al borrar el botón de ubicación, los dos permisos siguen en el manifest y `mapPermissionState` se queda sin uso.
+
+  </Lado>
+  <Lado tipo="bien">
+
+```xml
+<uses-permission android:name="android.permission.CAMERA" />
+```
+
+Solo lo que la app usa. Lo demás, fuera del manifest.
+
+  </Lado>
+</Comparar>
+
+<Comparar titulo="Cuando el usuario ya ha dicho que no">
+  <Lado tipo="evitar">
+
+```kotlin
+onClick = {
+    if (cameraPermissionState.status.isGranted) {
+        toCamera()
+    }
+    else {
+        cameraPermissionState.launchPermissionRequest()
+    }
+},
+```
+
+No se explica para qué hace falta. Si el permiso se deniega del todo, el botón deja de hacer nada.
+
+  </Lado>
+  <Lado tipo="bien">
+
+```kotlin
+if (cameraPermissionState.status.shouldShowRationale) {
+    Text("Necesitamos la cámara para adjuntar una foto a la tarea.")
+}
+Button(
+    modifier = Modifier.fillMaxWidth(),
+    onClick = {
+        if (cameraPermissionState.status.isGranted) {
+            toCamera()
+        } else {
+            cameraPermissionState.launchPermissionRequest()
+        }
+    },
+    enabled = !isCreating,
+) {
+    Text("Attach photo from camera")
+}
+```
+
+Después de la primera denegación aparece el motivo. Necesita el import `com.google.accompanist.permissions.shouldShowRationale`. Para la segunda denegación, mira el ejercicio de los ajustes.
+
+  </Lado>
+</Comparar>
+
+Otros dos detalles menores: `android.Manifest.permission.CAMERA` se escribe con el paquete entero en vez de con el import (funciona igual), y el texto «Attach photo from camera» va a mano al lado de otros que usan `stringResource`.
+
+## Practica
+
+<CompletarCodigo
+  titulo="Pedir el micrófono"
+  enunciado="Completa el botón para que pida el permiso de grabar audio y, si ya lo tiene, empiece a grabar."
+  lenguaje="kotlin"
+  codigo={`@OptIn([[ExperimentalPermissionsApi]]::class)
+@Composable
+fun BotonGrabar(grabar: () -> Unit) {
+    val permiso = [[rememberPermissionState]](android.Manifest.permission.RECORD_AUDIO)
+    Button(onClick = {
+        if (permiso.status.[[isGranted]]) {
+            grabar()
+        } else {
+            permiso.[[launchPermissionRequest]]()
+        }
+    }) {
+        Text("Grabar")
+    }
+}`}
+/>
+
+<Quiz titulo="Test: permisos">
+  <Pregunta enunciado="¿Qué hace falta para usar la cámara?" explicacion="Es un permiso peligroso: se declara y además se pide al usuario.">
+    <Opcion>Solo declararla en el manifest</Opcion>
+    <Opcion>Solo pedirla con Accompanist</Opcion>
+    <Opcion correcta>Declararla en el manifest y pedirla en ejecución</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="¿Qué significa `required=false` en el `uses-feature` de la cámara?" explicacion="La app se puede instalar en dispositivos sin cámara.">
+    <Opcion>Que el permiso de cámara es opcional</Opcion>
+    <Opcion correcta>Que se puede instalar en un dispositivo sin cámara</Opcion>
+    <Opcion>Que la app no usa la cámara</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="¿Dónde se puede llamar a `launchPermissionRequest()`?" explicacion="Fuera de la composición: en un `onClick` o en un efecto.">
+    <Opcion>En el cuerpo del composable</Opcion>
+    <Opcion correcta>En un `onClick`</Opcion>
+    <Opcion correcta>En un `LaunchedEffect`</Opcion>
+  </Pregunta>
+  <Pregunta tipo="texto" enunciado="¿Qué propiedad dice si están concedidos todos los permisos de `rememberMultiplePermissionsState`?" respuesta="allPermissionsGranted" explicacion="Con un solo permiso es `status.isGranted`." />
+  <Pregunta tipo="vf" enunciado="Si se piden COARSE y FINE y el usuario da solo la ubicación aproximada, `allPermissionsGranted` es `true`." respuesta={false} explicacion="Falta FINE, así que no están todos." />
+  <Pregunta tipo="vf" enunciado="Con el código de clase, al aceptar el permiso se abre la cámara sin volver a pulsar." respuesta={false} explicacion="El permiso se comprueba en el `onClick`: hay que pulsar otra vez." />
+  <Pregunta enunciado="¿Por qué `onBack()` va dentro de `LaunchedEffect(Unit)` en el estado `Created`?" explicacion="Navegar es un efecto: no debe ejecutarse en cada recomposición.">
+    <Opcion>Porque `onBack` es una función `suspend`</Opcion>
+    <Opcion correcta>Para que se ejecute una vez y no en cada recomposición</Opcion>
+    <Opcion>Porque hay que esperar a la base de datos</Opcion>
+  </Pregunta>
+</Quiz>
+
+<Flashcards titulo="Repaso: permisos">
+  <Tarjeta frente="Los dos pasos de un permiso peligroso">Declararlo en el manifest y pedirlo con la app en marcha.</Tarjeta>
+  <Tarjeta frente="Un permiso con Accompanist">`rememberPermissionState(permiso)`, `status.isGranted` y `launchPermissionRequest()`.</Tarjeta>
+  <Tarjeta frente="Varios permisos con Accompanist">`rememberMultiplePermissionsState(listOf(...))`, `allPermissionsGranted` y `launchMultiplePermissionRequest()`.</Tarjeta>
+  <Tarjeta frente="`@OptIn(ExperimentalPermissionsApi::class)`">Acepta usar una API experimental. Accompanist Permissions la pide.</Tarjeta>
+  <Tarjeta frente="`shouldShowRationale`">`true` si conviene explicar para qué se pide. En clase solo se vio en la guía.</Tarjeta>
+  <Tarjeta frente="COARSE y FINE">Ubicación aproximada y precisa. Se piden juntas y el usuario puede dar solo la aproximada.</Tarjeta>
+  <Tarjeta frente="Volver atrás al guardar (27/11)">En el estado `Created`: `LaunchedEffect(Unit) { onBack() }`.</Tarjeta>
+</Flashcards>
+
+## Ejercicios
+
+<Ejercicio titulo="Navegar en cuanto se acepta" dificultad="media">
+  Haz que, al aceptar el permiso, se abra la cámara sin tener que pulsar otra vez. No salió en clase: `rememberPermissionState` admite un parámetro `onPermissionResult`, que recibe un `Boolean`.
+
+  <Pista>El `Boolean` dice si el permiso se ha concedido.</Pista>
+
+  <Solucion>
+
+```kotlin
+val cameraPermissionState = rememberPermissionState(
+    permission = android.Manifest.permission.CAMERA,
+    onPermissionResult = { concedido ->
+        if (concedido) toCamera()
+    }
+)
+```
+
+  El `onClick` se queda igual: si ya está concedido navega, y si no, pide.
+
+  </Solucion>
+</Ejercicio>
+
+<Ejercicio titulo="Llevar a los ajustes" dificultad="dificil">
+  Si el permiso está denegado del todo, la única salida es que el usuario lo active en los ajustes del móvil. Escribe una función que abra los ajustes de la app. No salió en clase: es un intent.
+
+  <Pista>La acción es `Settings.ACTION_APPLICATION_DETAILS_SETTINGS`, del paquete `android.provider`.</Pista>
+  <Pista>El dato es una `Uri` con el esquema `package` y el nombre del paquete de la app.</Pista>
+
+  <Solucion>
+
+```kotlin
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+
+// context tiene que ser el de la pantalla (LocalContext.current)
+fun abrirAjustesDeLaApp(context: Context) {
+    val intent = Intent(
+        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        Uri.fromParts("package", context.packageName, null)
+    )
+    context.startActivity(intent)
+}
+```
+
+  `LocalContext.current` se lee en el composable, fuera del `onClick`. Como no se puede distinguir la primera vez de la denegación definitiva, lo más sencillo es ofrecerlo como un segundo botón, «Abrir ajustes». Los intents están en [Intent implícito](/docs/2-dam/kotlin/para-el-proyecto/intent-y-localizacion).
+
+  </Solucion>
+</Ejercicio>
+
+## Resumen
+
+<Glosario titulo="Conceptos clave">
+  <Termino nombre="Permiso peligroso">El que, además de declararse, tiene que aceptar el usuario con la app en marcha.</Termino>
+  <Termino nombre="uses-feature">Dice en el manifest qué hardware usa la app y si es obligatorio para instalarla.</Termino>
+  <Termino nombre="Accompanist Permissions">Librería que da los permisos como estado de Compose. Es experimental.</Termino>
+  <Termino nombre="launchPermissionRequest">Pide al sistema que enseñe el diálogo del permiso.</Termino>
+  <Termino nombre="shouldShowRationale">Dice si conviene explicar para qué se pide el permiso.</Termino>
+</Glosario>
+
+<MarcarCompletado />

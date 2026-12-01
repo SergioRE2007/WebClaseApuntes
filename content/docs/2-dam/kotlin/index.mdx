@@ -1,17 +1,18 @@
 ---
 title: Kotlin
-description: "Programación Multimedia y Dispositivos Móviles y Programación de Servicios y Procesos, con Kotlin: lo que se ha dado de Android del 07/10 al 18/11 y lo que necesita la app del proyecto."
+description: "Programación Multimedia y Dispositivos Móviles y Programación de Servicios y Procesos, con Kotlin: lo que se ha dado de Android del 07/10 al 30/11 y lo que necesita la app del proyecto."
 ---
 
-En clase se dan juntos, con **Kotlin**, dos módulos de 2º: **Programación Multimedia y Dispositivos Móviles** (PMDM) y **Programación de Servicios y Procesos** (PSP). Lo que hay hasta ahora es **Android**: una app con Jetpack Compose, ViewModel, Hilt, navegación, Retrofit, Room y DataStore, que se fue montando en varios proyectos de clase (TipCalculator, ToDoApp, PokeApp2627, Room y ToDoOfflineFirst).
+En clase se dan juntos, con **Kotlin**, dos módulos de 2º: **Programación Multimedia y Dispositivos Móviles** (PMDM) y **Programación de Servicios y Procesos** (PSP). Lo que hay hasta ahora es **Android**: Jetpack Compose, ViewModel, Hilt, navegación, Retrofit, Room, DataStore, el login con su token, los permisos y la cámara, que se fueron viendo en varios proyectos de clase (TipCalculator, ToDoApp, PokeApp2627, Room y ToDoOfflineFirst).
 
-Los apuntes están en cuatro bloques. Los tres primeros son lo dado en clase, en orden de estudio; el cuarto es lo que te falta para la app del proyecto.
+Los apuntes están en cinco bloques. Los cuatro primeros son lo dado en clase, en orden de estudio; el quinto es lo que te falta para la app del proyecto.
 
 <Cards>
   <Card title="Kotlin y Jetpack Compose" href="/docs/2-dam/kotlin/compose" description="Kotlin explicado desde Java, el proyecto Android con Gradle y la interfaz: composables, Modifier, estado, Material 3 y listas." />
-  <Card title="Arquitectura Android" href="/docs/2-dam/kotlin/arquitectura" description="Capas, ViewModel con StateFlow, estados de pantalla, Hilt y navegación con rutas tipadas, con la ToDoApp como hilo conductor." />
-  <Card title="Datos: corrutinas, Retrofit, Room y DataStore" href="/docs/2-dam/kotlin/datos" description="Corrutinas y Flow, Retrofit 3 contra PokeAPI, Room 3, el repositorio offline-first y DataStore." />
-  <Card title="Android para el proyecto" href="/docs/2-dam/kotlin/para-el-proyecto" description="Lo que piden los requisitos y no se dio: Room con relaciones, CRUD contra tu API, el token, la barra inferior, intents y localización." />
+  <Card title="Arquitectura Android" href="/docs/2-dam/kotlin/arquitectura" description="Capas, ViewModel con StateFlow, estados de pantalla, Hilt, navegación con rutas tipadas y login, con la ToDoApp como hilo conductor." />
+  <Card title="Datos: corrutinas, Retrofit, Room y DataStore" href="/docs/2-dam/kotlin/datos" description="Corrutinas y Flow, Retrofit 3 contra PokeAPI, OkHttp y el token, Room 3, el repositorio offline-first y DataStore." />
+  <Card title="Permisos y cámara" href="/docs/2-dam/kotlin/multimedia" description="Permisos en ejecución con Accompanist, la vista previa de CameraX y hacer una foto y guardarla con MediaStore." />
+  <Card title="Android para el proyecto" href="/docs/2-dam/kotlin/para-el-proyecto" description="Lo que piden los requisitos y no se dio: Room con relaciones, CRUD contra tu API, guardar el token, la barra inferior, intents y localización." />
 </Cards>
 
 ## Qué se dio y cuándo
@@ -25,13 +26,17 @@ Los apuntes están en cuatro bloques. Los tres primeros son lo dado en clase, en
 | 26/10 | PokeApp2627 | PokeAPI y Postman, Retrofit 3 con Gson, DTO y `toModel()`, `NetworkModule` y `@HiltAndroidApp`. | [PokeAPI y Postman](/docs/2-dam/kotlin/datos/pokeapi-y-postman), [Retrofit 3 con Gson](/docs/2-dam/kotlin/datos/retrofit) y [Módulos de Hilt](/docs/2-dam/kotlin/arquitectura/hilt-modulos) |
 | 09/11 | PokeApp2627 | `Flow` y `stateIn`, el repositorio offline-first con una fuente local en memoria y la fila de la lista con `AsyncImage`. | [Flow y stateIn](/docs/2-dam/kotlin/datos/flow-y-statein), [Offline-first](/docs/2-dam/kotlin/datos/offline-first) y [Listas con LazyColumn](/docs/2-dam/kotlin/compose/listas) |
 | 13/11 | Room | Room 3 con KSP y Hilt (`@Entity`, `@Dao`, `@Database`), el catálogo `libs.versions.toml` y los SDK. | [Room 3](/docs/2-dam/kotlin/datos/room) y [El proyecto Android y Gradle](/docs/2-dam/kotlin/compose/proyecto-y-gradle) |
-| 16/11 | PokeApp2627 | La PokeApp leyendo de Room y el Database Inspector (un fragmento de 3 minutos). | [Offline-first](/docs/2-dam/kotlin/datos/offline-first) |
-| 18/11 | ToDoOfflineFirst | DataStore para el modo oscuro, la `TopAppBar` y el tema, grafos anidados y `popBackStack()`. | [DataStore](/docs/2-dam/kotlin/datos/datastore), [Material 3](/docs/2-dam/kotlin/compose/material-3) y [Navegación](/docs/2-dam/kotlin/arquitectura/navegacion) |
+| 16/11 | ToDoOfflineFirst y PokeApp2627 | De memoria a Room en las dos apps: DAO con `Flow`, `@Query` y `@Delete`, mapeos `toModel` y `toEntity`, `withContext`, la PokeApp que se cae en el segundo arranque (se comenta el `init` del repositorio) y el Database Inspector. | [Room 3](/docs/2-dam/kotlin/datos/room), [Offline-first](/docs/2-dam/kotlin/datos/offline-first) y [Corrutinas](/docs/2-dam/kotlin/datos/corrutinas) |
+| 18/11 | ToDoOfflineFirst | DataStore y su módulo de Hilt para el modo oscuro, la `TopAppBar` y el tema, grafos anidados y `popBackStack()`. | [DataStore](/docs/2-dam/kotlin/datos/datastore), [Material 3](/docs/2-dam/kotlin/compose/material-3) y [Navegación](/docs/2-dam/kotlin/arquitectura/navegacion) |
+| 23/11 | ToDoOfflineFirst | Login con `Flow<Result<User>>`, excepciones propias y tres implementaciones (falsa, Firebase Auth y una API propia con `@POST` y `@Body`), `LaunchedEffect` y `popUpTo`. | [Login y sesión](/docs/2-dam/kotlin/arquitectura/login-y-sesion), [Firebase Auth](/docs/2-dam/kotlin/arquitectura/firebase-auth) y [OkHttp y el token](/docs/2-dam/kotlin/datos/okhttp-y-token) |
+| 25/11 | ToDoOfflineFirst | Interceptor de OkHttp con `Authorization: Bearer`, el ciclo de dependencias de Hilt y `dagger.Lazy`, `@Query` de Retrofit y depurar la petición. | [OkHttp y el token](/docs/2-dam/kotlin/datos/okhttp-y-token) y [Módulos de Hilt](/docs/2-dam/kotlin/arquitectura/hilt-modulos) |
+| 27/11 | ToDoOfflineFirst | Permisos en ejecución con Accompanist, CameraX con su vista previa, la navegación troceada en extensiones y volver después de guardar. | [Permisos en ejecución](/docs/2-dam/kotlin/multimedia/permisos), [CameraX](/docs/2-dam/kotlin/multimedia/camerax) y [Navegación](/docs/2-dam/kotlin/arquitectura/navegacion) |
+| 30/11 | ToDoOfflineFirst | Hacer la foto con `takePhoto()` y guardarla con `ContentValues` y MediaStore. | [Hacer la foto y guardarla](/docs/2-dam/kotlin/multimedia/tomar-foto) |
 
 Cada bloque tiene su propia tabla con más detalle. Dentro de las páginas, lo que se vio en clase lleva la fecha y lo que no se dio va marcado como **No dado en clase**.
 
 <Callout type="warn" title="No cambies las versiones">
-  El código está escrito para las versiones de clase: Hilt 2.60.1, Navigation Compose 2.10.2, Retrofit 3.0.0 con Gson y Room 3.0.3. Casi todo lo que encuentres en internet es de Room 2, que no se escribe igual.
+  El código está escrito para las versiones de clase: Hilt 2.60.1, Navigation Compose 2.10.2, Retrofit 3.0.0 con Gson, Room 3.0.3, CameraX 1.7.0 y Accompanist 0.37.3. Casi todo lo que encuentres en internet sobre Room es de Room 2, que no se escribe igual.
 </Callout>
 
 ## Para la app del proyecto
@@ -43,6 +48,6 @@ La API a la que llama la app es la del backend, en [Infraestructuras de Servicio
 ## Próximamente
 
 - **Programación de Servicios y Procesos.** Todavía no hay apuntes de lo propio del módulo (procesos, hilos, sockets y servicios en red). De concurrencia, lo que se ha visto son las corrutinas de Android: [Corrutinas](/docs/2-dam/kotlin/datos/corrutinas).
-- **Multimedia y sensores.** Audio, vídeo, cámara y sensores no salen en las clases recogidas hasta el 18/11.
+- **El resto de multimedia y los sensores.** Audio, vídeo y sensores no salen en las clases recogidas hasta el 30/11. De la cámara se ha dado la vista previa y hacer una foto ([Permisos y cámara](/docs/2-dam/kotlin/multimedia)); de la ubicación, solo pedir el permiso.
 
 Si tienes resúmenes, capturas o ejercicios de lo que falta, súbelos desde [Aportar](/aportar).

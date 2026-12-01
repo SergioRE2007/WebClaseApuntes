@@ -1,6 +1,6 @@
 ---
 title: "Kotlin desde Java: clases y funciones"
-description: "Clases y propiedades, backing properties, data class y copy(), object, sealed class, when exhaustivo, lambdas, tipos función, referencias con ::, funciones de extensión y delegados con by."
+description: "Clases y propiedades, backing properties, data class y copy(), object, sealed class, when exhaustivo, lambdas, tipos función, referencias con ::, funciones de extensión, delegados con by, objetos anónimos, excepciones propias y Result."
 icon: Braces
 ---
 
@@ -12,7 +12,8 @@ Segunda parte del Kotlin que salió en clase. Aquí está todo lo que necesitas 
   - `data class` con `copy()`, `object`, `sealed class` y `sealed interface`.
   - `when` exhaustivo, `is` y el *smart cast*.
   - Lambdas, tipos función como `() -> Unit` y `(Int) -> Unit`, y referencias a función con `::`.
-  - Funciones de extensión (`toModel()`), `let`, `also`, `vararg` y delegados con `by`.
+  - Funciones de extensión (`toModel()`), `let`, `also`, `apply`, `vararg` y delegados con `by`.
+  - Objetos anónimos, excepciones propias y `kotlin.Result`.
 </Callout>
 
 ## Clases, constructores y herencia
@@ -283,6 +284,15 @@ class PokemonInMemoryDataSource @Inject constructor() : PokemonLocalDataSource {
 
 Qué es un `Flow` y qué hace `suspend` se explica en el [bloque de datos](/docs/2-dam/kotlin/datos). Aquí importa la sintaxis: `val` en la interfaz, `override val` en la clase.
 
+Una interfaz también puede **heredar de otra**. El 23/11, la API se repartió así: `SocietyApi` tiene todo lo que declara `SocietyAuthApi`.
+
+```kotlin title="SocietyApi.kt"
+interface SocietyApi: SocietyAuthApi {
+}
+```
+
+Quien implementa una interfaz tiene que escribir **todas** sus funciones. El 25/11, se añadió `search()` a la interfaz del login y a una de sus tres implementaciones. Las otras dos no compilaban (`is not abstract and does not implement abstract member`) hasta que se añadió también en ellas, con `TODO("Not yet implemented")`.
+
 ## Lambdas y tipos función
 
 <DeClase fecha="09/10, 09/11" proyecto="ToDoApp y PokeApp2627" />
@@ -367,6 +377,15 @@ Una lambda que, cuando se pulse, llamará a la función. Hace lo mismo.
 
 La referencia solo encaja si los tipos coinciden: `Switch(onCheckedChange = viewModel::changeTip)` funciona porque `onCheckedChange` es `(Boolean) -> Unit` y `changeTip(isEnabled: Boolean)` recibe un `Boolean`.
 
+Desde el 16/11 salieron dos variantes más:
+
+- **Referencia a una función de una clase o a una extensión**: `this.map(PokemonEntity::toModel)` es lo mismo que `this.map { it.toModel() }`. El objeto de la lista hace de `this`. También vale con un tipo genérico: `.map(List<TaskEntity>::toModel)` (16/11).
+- **Referencia enlazada a un objeto**: `navController::toCamera` es una `() -> Unit` que, al llamarla, ejecuta `toCamera()` sobre ese `navController`, aunque `toCamera` sea una extensión (27/11).
+
+<Callout type="error" title="Function invocation 'toCamera()' expected.">
+  El 27/11 se escribió `camera = toCamera` dentro de una función que no tenía ese parámetro. Lo único que se llamaba así era la extensión `NavHostController.toCamera()`, y el nombre de una función a secas no es un valor. Se arregló añadiendo el parámetro `toCamera: () -> Unit` y pasándole `navController::toCamera` desde fuera. Se ve completo en [Navegación](/docs/2-dam/kotlin/arquitectura/navegacion).
+</Callout>
+
 ## Funciones de extensión
 
 <DeClase fecha="26/10" proyecto="PokeApp2627" />
@@ -386,22 +405,105 @@ val pokemon: Pokemon = response.body()!!.toModel()
 
 Es el *mapper* que convierte la respuesta de la API (`PokemonResult`) en el modelo de la app (`Pokemon`). Por qué conviene separarlos lo verás en el [bloque de datos](/docs/2-dam/kotlin/datos/retrofit).
 
+El 16/11 los mapeos van también **por lista**, con una extensión sobre `List<...>` que usa la de cada objeto:
+
+```kotlin title="PokemonEntity.kt"
+fun List<PokemonEntity>.toModel() = this.map(PokemonEntity::toModel)
+
+fun Pokemon.toEntity(): PokemonEntity {
+    return PokemonEntity(
+        id = this.id.toLong(),
+        name = this.name,
+        imageUrl = this.pokemonImageUrl,
+    )
+}
+
+fun List<Pokemon>.toEntity() = this.map(Pokemon::toEntity)
+```
+
+<DeClase fecha="16/11" proyecto="PokeApp2627" />
+
+Y el 27/11 sirvieron para **trocear un archivo**: la navegación se partió en extensiones `private` de `NavGraphBuilder` y `NavHostController`, como `private fun NavHostController.back() = this.popBackStack()`. Al ser `private`, solo se ven dentro de ese archivo.
+
 Hay extensiones por todas partes en Compose y en la librería estándar:
 
 - **`16.dp`**: `dp` es una *propiedad* de extensión de `Int`. Convierte el número en una medida de Compose.
 - **`10.seconds`**: lo mismo, de `kotlin.time`. El 13/11 se pasó de `delay(timeMillis = 10_000L)` a `10_000L.milliseconds` y luego a `10.seconds`.
 - **`"bulbasaur".replaceFirstChar { ... }`**, **`lista.toList()`**: funciones de extensión de la librería estándar.
 
-## `let`, `also` y `vararg`
+## `let`, `also`, `apply` y `vararg`
 
-**`let`** y **`also`** son funciones de la librería estándar que reciben una lambda. Se diferencian en lo que devuelven:
+**`let`**, **`also`** y **`apply`** son funciones de la librería estándar que reciben una lambda. Se diferencian en cómo se llama el objeto dentro y en lo que devuelven:
 
 | Función | Dentro de la lambda | Devuelve | Ejemplo de clase |
 | --- | --- | --- | --- |
 | `x.let { }` | `it` es `x` | **El resultado de la lambda** | `id?.let { Text("Tarea $id") }` (09/10) |
 | `x.also { }` | `it` es `x` | **El propio `x`** | `toMutablePreferences().also { it[uiMode] = mode }` (18/11) |
+| `x.apply { }` | `this` es `x` (no hace falta escribirlo) | **El propio `x`** | `ContentValues().apply { put(...) }` (30/11) |
 
-El ejemplo de `also` es del 18/11, con DataStore: la lambda de `updateData` tenía que **devolver** las preferencias. Con `val mutable = ...; mutable[uiMode] = mode` la lambda no devolvía nada y daba error; con `.also { }` se modifica el objeto y además se devuelve.
+El ejemplo de `also` es del 18/11, con DataStore: la lambda de `updateData` tenía que **devolver** las preferencias, y lo que devuelve una lambda es su **última expresión**. Estos fueron los intentos de esa clase:
+
+<Comparar titulo="Guardar la preferencia con updateData (18/11)">
+  <Lado tipo="bien" titulo="13:35, compila">
+
+```kotlin
+dataStore.updateData {
+    preferences ->
+        preferences.toMutablePreferences().also {
+            it[uiMode] = mode
+        }
+}
+```
+
+`.also { }` modifica el objeto y además lo devuelve.
+
+  </Lado>
+  <Lado tipo="evitar" titulo="13:36, error">
+
+```kotlin
+preferences ->
+    val mutable = preferences.toMutablePreferences()
+    mutable[uiMode] = mode
+```
+
+La última línea es una asignación y no devuelve las preferencias.
+
+  </Lado>
+  <Lado tipo="evitar" titulo="13:37, error">
+
+```kotlin
+preferences -> {
+val mutable = preferences.toMutablePreferences().also {
+    mutable[uiMode] = mode
+}
+}
+```
+
+`mutable` se usa dentro de su propia inicialización. Además, las llaves de detrás de la flecha forman **otra lambda**: lo que se devolvería es una función, no las preferencias.
+
+  </Lado>
+  <Lado tipo="evitar" titulo="13:38, compila, pero sobra el {}">
+
+```kotlin
+preferences -> {}
+    preferences.toMutablePreferences().also {
+        it[uiMode] = mode
+    }
+```
+
+Es la última versión que se ve. El `{}` suelto es una lambda vacía que nadie usa: no da error porque la última expresión sigue siendo el `.also { }`.
+
+  </Lado>
+</Comparar>
+
+**`apply`** sirve para configurar un objeto recién creado. El 30/11 se usó con los datos de la foto: dentro de las llaves, `put` es el de `ContentValues`.
+
+```kotlin title="CameraViewModel.kt"
+val newPhoto = ContentValues().apply {
+    put(MediaStore.Images.Media.DISPLAY_NAME,filename)
+    put(MediaStore.Images.Media.MIME_TYPE,"image/jpeg")
+}
+```
 
 **`vararg`** deja pasar un número variable de argumentos, como `String...` en Java:
 
@@ -428,8 +530,112 @@ val state by viewModel.state.collectAsStateWithLifecycle()
 Con `by` usas `clics` como un `Int` normal, sin escribir `.value`. Para que funcione, el objeto tiene que saber hacer de delegado (tener `getValue` y, si es `var`, `setValue`), y hay que importar `androidx.compose.runtime.getValue` y `setValue`.
 
 <Callout type="warn" title="= frente a by">
-  El 09/10 el profesor escribió `val controller by rememberNavController()` a propósito y dio error: un `NavHostController` no tiene `getValue`, así que no puede ser delegado. Se escribe con `=`: `val controller = rememberNavController()`. Regla: **`by` solo con estados** (`mutableStateOf`, `collectAsStateWithLifecycle`...); con objetos normales, `=`.
+  El 09/10 el profesor escribió `val controller by rememberNavController()` a propósito y dio error: un `NavHostController` no tiene `getValue`, así que no puede ser delegado. Se escribe con `=`: `val controller = rememberNavController()`. Regla: **`by` solo con estados** (`mutableStateOf`, `collectAsStateWithLifecycle`...) y otros delegados (`by viewModels()` en una Activity, `by lazy`); con objetos normales, `=`.
 </Callout>
+
+`by lazy` crea el valor la primera vez que se lee, y por debajo usa `kotlin.Lazy`. No lo confundas con **`dagger.Lazy`**, que se usó el 25/11 con Hilt y se lee con `get()`. Sin el import de `dagger.Lazy` salió `Unresolved reference 'get' on receiver of type 'Lazy<SocietyApi>'`. Está en [OkHttp y el token](/docs/2-dam/kotlin/datos/okhttp-y-token).
+
+## Objetos anónimos
+
+<DeClase fecha="30/11" proyecto="ToDoOfflineFirst" rama="login" />
+
+Cuando una función pide un objeto de una interfaz con varios métodos y solo lo vas a usar ahí, se crea sin clase con **`object: Interfaz { ... }`**. Es la clase anónima de Java (`new Interfaz() { ... }`):
+
+```kotlin title="CameraViewModel.kt"
+captureUseCase.takePicture(
+    outputOptions,
+    context.mainExecutor,
+    object: ImageCapture.OnImageSavedCallback {
+        override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+            Log.d("TAG","Imagen guardada ")
+        }
+
+        override fun onError(exception: ImageCaptureException) {
+            Log.e("TAG","No se ha podido guardar")
+        }
+    }
+)
+```
+
+- No es un *singleton* como `object Loading`: se crea un objeto nuevo cada vez que se ejecuta esa línea.
+- La etiqueta del log se ha cambiado por `"TAG"`. El código entero está en [Tomar una foto](/docs/2-dam/kotlin/multimedia/tomar-foto).
+
+## Excepciones propias y `Result`
+
+<DeClase fecha="23/11, 25/11, 30/11" proyecto="ToDoOfflineFirst" rama="login" />
+
+### Excepciones propias
+
+Una excepción propia es una clase que hereda de `Exception`. El mensaje se le pasa al constructor del padre:
+
+```kotlin
+class CredentialsNotValidException(): Exception("Credenciales no validas")
+
+class UserIsNotLoggedInException(): Exception()
+```
+
+Tener una clase por cada fallo permite distinguirlos con `is`, sin comparar textos. Ojo: `UserIsNotLoggedInException` no lleva mensaje, así que su `message` es `null` (lo que pasó con eso está en [Kotlin básico](/docs/2-dam/kotlin/compose/kotlin-basico#null-safety)).
+
+En Kotlin las excepciones **no son comprobadas**: nada obliga a poner `try`/`catch` ni existe `throws` en la firma. Si no vas a usar la excepción, se le pone `_` de nombre: `catch (_: InitializationException) { }` (30/11). Un `catch` vacío como ese esconde el fallo: pon al menos un `Log.e`.
+
+### `kotlin.Result`
+
+**`Result<T>`** guarda una de dos cosas: un valor (`success`) o una excepción (`failure`). Sirve para devolver un fallo **como dato**, sin lanzarlo:
+
+| Función | Qué hace |
+| --- | --- |
+| `Result.success(x)` | Crea un resultado bueno con `x`. |
+| `Result.failure(excepcion)` | Crea un resultado malo con la excepción. |
+| `r.isSuccess` | `true` si es bueno. |
+| `r.getOrNull()` | El valor, o `null` si es un fallo. |
+| `r.exceptionOrNull()` | La excepción, o `null` si es bueno. |
+| `runCatching { ... }` | Ejecuta el bloque. Si lanza una excepción, la convierte en `Result.failure`. |
+
+En el login, el ViewModel recoge un `Flow<Result<User>>` y lo traduce a un estado de pantalla:
+
+<Comparar titulo="De Result a estado de pantalla">
+  <Lado titulo="En clase (23/11)">
+
+```kotlin
+repository.user.collect {
+    result ->
+        if (result.isSuccess) {
+            _uiState.value = LoginUiState.LoggedIn(result.getOrNull()!!)
+        }
+        else {
+            if (result.exceptionOrNull()!! is CredentialsNotValidException)
+                _uiState.value = LoginUiState.Error("Errrorrrr!!!")
+            else
+                _uiState.value = LoginUiState.Initial
+        }
+}
+```
+
+Los `!!` no fallan aquí, porque antes se ha mirado `isSuccess`, pero el mensaje es un texto fijo <Dudoso nota="El número de erres de `Errrorrrr!!!` no se puede contar con seguridad." />.
+
+  </Lado>
+  <Lado tipo="bien" titulo="Con fold, sin !! (no dado en clase)">
+
+```kotlin
+repository.user.collect { result ->
+    _uiState.value = result.fold(
+        onSuccess = { user -> LoginUiState.LoggedIn(user) },
+        onFailure = { error ->
+            if (error is CredentialsNotValidException)
+                LoginUiState.Error(error.message ?: "No se ha podido entrar")
+            else
+                LoginUiState.Initial
+        }
+    )
+}
+```
+
+`fold` ejecuta una lambda u otra y da directamente el valor o la excepción. El elvis cubre un `message` nulo.
+
+  </Lado>
+</Comparar>
+
+Con `runCatching` hay que **usar el resultado**. En el login con Firebase se guardó en `val result` y el código que lo leía quedó comentado, así que el fallo se pierde y la pantalla se queda cargando. Está en [Firebase Auth](/docs/2-dam/kotlin/arquitectura/firebase-auth).
 
 ## Practica
 
@@ -450,7 +656,7 @@ class ContadorViewModel : ViewModel() {
 }`}
 />
 
-<Quiz titulo="Test: clases y funciones en Kotlin" descripcion="8 preguntas">
+<Quiz titulo="Test: clases y funciones en Kotlin" descripcion="11 preguntas">
   <Pregunta enunciado="¿Qué le añade Kotlin a un `data class`?" explicacion="Genera `equals`, `hashCode`, `toString`, `copy()` y las funciones `componentN` para desestructurar. Los getters los tiene cualquier clase con `val`.">
     <Opcion correcta>`equals`, `hashCode`, `toString` y `copy()`</Opcion>
     <Opcion>Solo los getters y setters</Opcion>
@@ -489,6 +695,19 @@ class ContadorViewModel : ViewModel() {
     <Opcion>Hace falta que `PokemonResult` sea `open`.</Opcion>
     <Opcion>Cambia el código de la clase `PokemonResult`.</Opcion>
   </Pregunta>
+  <Pregunta enunciado="¿Qué devuelve `runCatching { auth.signOut() }` si `signOut()` lanza una excepción?" explicacion="`runCatching` captura la excepción y la devuelve dentro de un `Result.failure`.">
+    <Opcion>`null`</Opcion>
+    <Opcion>Nada: la excepción sale hacia fuera.</Opcion>
+    <Opcion correcta>Un `Result.failure` con esa excepción</Opcion>
+    <Opcion>`false`</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="¿A qué equivale `lista.map(PokemonEntity::toModel)`?" explicacion="La referencia a una extensión recibe el objeto como primer argumento, así que hace lo mismo que la lambda.">
+    <Opcion correcta>`lista.map { it.toModel() }`</Opcion>
+    <Opcion>`lista.toModel().map()`</Opcion>
+    <Opcion>`PokemonEntity.toModel(lista)`</Opcion>
+    <Opcion>`lista.also { it.toModel() }`</Opcion>
+  </Pregunta>
+  <Pregunta tipo="vf" enunciado="`object: ImageCapture.OnImageSavedCallback { ... }` crea un objeto de una clase sin nombre que implementa esa interfaz." respuesta={true} explicacion="Es un objeto anónimo, como la clase anónima de Java." />
 </Quiz>
 
 <Flashcards titulo="Repaso: clases y funciones">
@@ -500,6 +719,10 @@ class ContadorViewModel : ViewModel() {
   <Tarjeta frente="Tipo de un callback sin datos">`() -> Unit`. Con un id: `(Int) -> Unit`.</Tarjeta>
   <Tarjeta frente="*Trailing lambda*">Si el último parámetro es una lambda, va fuera de los paréntesis: `Button(onClick = { }) { Text("OK") }`.</Tarjeta>
   <Tarjeta frente="`let` frente a `also`">`let` devuelve el resultado de la lambda; `also` devuelve el propio objeto.</Tarjeta>
+  <Tarjeta frente="`apply`">`x.apply { }`: dentro, `this` es `x`; devuelve el propio `x`. Sirve para configurar un objeto recién creado.</Tarjeta>
+  <Tarjeta frente="`Result<T>`">Un valor (`success`) o una excepción (`failure`). Se lee con `isSuccess`, `getOrNull()` y `exceptionOrNull()`.</Tarjeta>
+  <Tarjeta frente="¿Cómo se declara una excepción propia?">`class MiException(): Exception("mensaje")`. Se distingue con `is MiException`.</Tarjeta>
+  <Tarjeta frente="`navController::toCamera`">Referencia enlazada a ese objeto: encaja donde se espera `() -> Unit`.</Tarjeta>
   <Tarjeta frente="¿Qué es `16.dp`?">Una propiedad de extensión de `Int` que lo convierte en una medida `Dp` de Compose.</Tarjeta>
 </Flashcards>
 

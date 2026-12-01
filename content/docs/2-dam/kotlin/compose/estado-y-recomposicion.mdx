@@ -141,7 +141,40 @@ Con `TextFieldState` no hace falta `onValueChange`: el campo guarda el texto en 
 - **`OutlinedTextField`** es igual que `TextField`, pero con borde en vez de fondo relleno.
 - El 16/10, en el formulario de la ToDoApp, el `TextFieldState` se puso **en el ViewModel** (`val titleState = TextFieldState()`), y la pantalla solo lo enlazaba: `OutlinedTextField(state = viewModel.titleState)`. Al principio dio el error *Property must be initialized or be abstract* hasta que se le puso `= TextFieldState()`.
 - `rememberTextFieldState()` no se usó en clase: es la forma corta de `remember { TextFieldState() }`.
-- Los campos del formulario de clase **no tenían `label`**, y en la app no se distinguía cuál era cuál. Con `OutlinedTextField(state = titleState, label = { Text("Título") })` se arregla.
+- Los campos del formulario de la ToDoApp **no tenían `label`**, y en la app no se distinguía cuál era cuál. Con `OutlinedTextField(state = titleState, label = { Text("Título") })` se arregla. En ToDoOfflineFirst (23/11 y 27/11) los campos ya lo llevan.
+
+### Contraseñas, líneas y campos con error
+
+<DeClase fecha="23/11, 27/11" proyecto="ToDoOfflineFirst" rama="login" />
+
+El formulario de login del 23/11 usa más parámetros. Este es un fragmento de `LoginContent`:
+
+```kotlin title="LoginScreen.kt"
+val isError = errorMessage != null
+OutlinedTextField(
+    label = { Text("Email") },
+    state = emailState,
+    modifier = Modifier.fillMaxWidth(),
+    enabled = !isLoggingIn,
+    lineLimits = TextFieldLineLimits.SingleLine,
+    isError = isError
+)
+OutlinedSecureTextField(
+    label = { Text("Password") },
+    state = passwordState,
+    modifier = Modifier.fillMaxWidth(),
+    enabled = !isLoggingIn,
+    isError = isError
+)
+```
+
+- **`OutlinedSecureTextField`** es el campo para contraseñas: oculta lo que se escribe. También va con un `TextFieldState`.
+- **`isError`** pinta el campo con el color de error. El mensaje va aparte, en un `Text`.
+- **`enabled = !isLoggingIn`** desactiva los campos mientras se está entrando.
+- **`lineLimits`**: `TextFieldLineLimits.SingleLine` es una sola línea. El 27/11, el campo de la descripción de la tarea lleva `TextFieldLineLimits.MultiLine(minHeightInLines = 3)`, que empieza con 3 líneas de alto.
+- El formulario se **valida en la vista**: el botón lleva `enabled = !isLoggingIn && passwordState.text.isNotBlank() && emailState.text.isNotBlank()`. Como `text` es estado de Compose, el botón se activa solo al escribir.
+
+La pantalla completa, con su ViewModel, está en [Login y sesión](/docs/2-dam/kotlin/arquitectura/login-y-sesion).
 
 ## Componentes controlados: `Switch` y `Slider`
 
@@ -166,7 +199,7 @@ Slider(
 - **`Switch(checked, onCheckedChange)`**: `checked` es lo que enseña; `onCheckedChange` recibe el `Boolean` nuevo. Con `onCheckedChange = null`, el `Switch` es de solo lectura (así iba en `TaskCard`).
 - **`Slider(value, onValueChange, steps, valueRange)`**: `valueRange = 0f..4f` es el rango, y `steps = 3` son las paradas **intermedias**, así que el `Slider` solo puede valer 0, 1, 2, 3 o 4.
 - En clase, el `onValueChange` del `Slider` se quedó **vacío** (con `tipValue = it` comentado): como no cambia el estado, el `Slider` no se mueve. Es lo mismo que pasa con un `TextField` sin `onValueChange`.
-- El 18/11, el `Switch` del modo oscuro empezó con un `var checked = true` local y acabó leyendo del ViewModel: `Switch(checked = uiState.darkMode, onCheckedChange = { viewModel.changeMode(it) })`.
+- El 18/11, el `Switch` del modo oscuro empezó con un `var checked = true` local y acabó leyendo del ViewModel: `Switch(checked = uiState.darkMode, onCheckedChange = { viewModel.changeMode(it) })`. El `var checked` se quedó en el archivo sin usar: si ya no lo lee nadie, bórralo.
 
 ## Práctica rara: un estado que Compose no ve
 
@@ -225,7 +258,7 @@ Otro detalle de ese día: el ViewModel se creaba como **valor por defecto del pa
 
 ## State hoisting: pantalla con estado y sin estado
 
-<DeClase fecha="23/10, 09/11, 18/11" proyecto="ToDoApp, PokeApp2627 y ToDoOfflineFirst" />
+<DeClase fecha="23/10, 09/11, 18/11, 23/11, 27/11" proyecto="ToDoApp, PokeApp2627 y ToDoOfflineFirst" />
 
 *State hoisting* ("subir el estado") significa sacar el estado de un composable y pasárselo **desde arriba**, por parámetros, junto con callbacks para avisar de los cambios. El composable que queda es **sin estado** (*stateless*): solo pinta lo que le dan.
 
@@ -291,7 +324,7 @@ fun TaskListScreen(
     Un `when` sobre el estado sellado y, en cada rama, llama a la **otra** `TaskListScreen` con los datos que tocan: `isLoading` y `tasks`. Los callbacks se pasan tal cual.
   </Paso>
   <Paso lineas="15" titulo="Error sin hacer">
-    La rama de error es un `TODO()`: en clase no se vio cómo se rellena el estado de error ni qué se pinta.
+    La rama de error es un `TODO()`: en la ToDoApp no se ve cómo se rellena el estado de error ni qué se pinta. Un estado de error relleno y pintado sale el 23/11, en el [login](/docs/2-dam/kotlin/arquitectura/login-y-sesion).
   </Paso>
   <Paso lineas="18-22" titulo="Una llamada en mitad de la composición">
     En la rama `Initial` se llama a `viewModel.load()` **mientras se pinta**. Es una de las prácticas raras de clase: lo vemos más abajo.
@@ -313,7 +346,7 @@ Sobre este código, como se leyó en las capturas:
 - Se puede **reutilizar** y probar: es una función que recibe datos y pinta.
 - La pantalla no conoce el `navController`: recibe callbacks y el `NavHost` decide a dónde ir. El callback **baja** de composable en composable hasta la tarjeta (lo verás animado en [Listas](/docs/2-dam/kotlin/compose/listas#pulsar-una-fila-el-callback-que-baja)).
 
-El 18/11, en la ToDoOfflineFirst, se siguió el mismo patrón con más parámetros en la versión sin estado (`tasks`, `isLoading`, `isEmpty`, `onDelete`, `onSettings`).
+El 18/11, en la ToDoOfflineFirst, se siguió el mismo patrón con más parámetros en la versión sin estado (`tasks`, `isLoading`, `isEmpty`, `onDelete`, `onSettings`). El 23/11, las dos partes del login tienen nombres distintos, `LoginScreen` (con estado) y `LoginContent` (sin estado). El 27/11, la `TaskCreateScreen` sin estado es `private`: solo la usa la otra, que está en el mismo archivo.
 
 ### Práctica rara: recoger el estado y no usarlo
 
@@ -392,15 +425,96 @@ La carga va en el `init` del ViewModel, que se ejecuta **una vez** al crearlo. E
   </Lado>
 </Comparar>
 
-### `LaunchedEffect` <NoDadoEnClase inline />
+### `LaunchedEffect`
 
-<NoDadoEnClase>
-  `LaunchedEffect` no salió en clase. Es la herramienta estándar de Compose para lanzar algo desde un composable sin que se repita en cada recomposición.
-</NoDadoEnClase>
+<DeClase fecha="23/11, 27/11, 30/11" proyecto="ToDoOfflineFirst" rama="login" />
 
 **`LaunchedEffect(clave) { ... }`** lanza una corrutina cuando el composable **entra** en la pantalla, y la vuelve a lanzar (cancelando la anterior) **solo cuando cambia la `clave`**. En las recomposiciones en las que la clave es la misma, no hace nada. Dentro puedes llamar a funciones `suspend`.
 
-Un caso que en clase quedó sin resolver: **volver atrás después de guardar**. Guardar tarda (es una corrutina), así que hay que volver cuando el estado pase a `Created`, no al pulsar el botón:
+En clase se usó por primera vez el 23/11, para **navegar cuando el estado dice que ya se ha entrado**. Es una rama del `when` de `LoginScreen`:
+
+```kotlin title="LoginScreen.kt (23/11)"
+is LoginUiState.LoggedIn -> {
+    LaunchedEffect(Unit) {
+        toHome()
+    }
+}
+```
+
+- **`LaunchedEffect(Unit)`** usa una clave que nunca cambia: se ejecuta una vez al entrar en la composición. Aquí entra justo cuando el estado pasa a `LoggedIn`, porque está dentro de esa rama. Si la rama deja de pintarse y vuelve a pintarse, se ejecuta otra vez.
+- Si se llamara a `toHome()` directamente, se ejecutaría en cada recomposición y podría navegar varias veces.
+
+#### Volver atrás después de guardar
+
+<DeClase fecha="27/11" proyecto="ToDoOfflineFirst" rama="login" nota="ya estaba escrito al abrir el archivo" />
+
+Guardar tarda (es una corrutina), así que hay que volver cuando el estado pase a `Created`, no al pulsar el botón:
+
+<Recorrido
+  titulo="TaskCreateScreen.kt (parte con estado, 27/11)"
+  lenguaje="kotlin"
+  codigo={`@Composable
+fun TaskCreateScreen(
+    viewModel: TaskCreateViewModel = hiltViewModel(),
+    onBack:()->Unit,
+    toCamera:()->Unit,
+) {
+
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    when(uiState) {
+        TaskCreateUiState.Created -> {
+            LaunchedEffect(Unit) {
+                onBack()
+            }
+        }
+        TaskCreateUiState.Creating -> {
+            TaskCreateScreen(
+                onBack = onBack,
+                toCamera = toCamera,
+                onSaveTask = viewModel::onSaveTask,
+                subjectState = viewModel.subjectState,
+                descriptionState = viewModel.descriptionState,
+                isCreating = true,
+            )
+        }
+        TaskCreateUiState.Initial -> {
+            TaskCreateScreen(
+                onBack = onBack,
+                toCamera = toCamera,
+                onSaveTask = viewModel::onSaveTask,
+                subjectState = viewModel.subjectState,
+                descriptionState = viewModel.descriptionState,
+            )
+        }
+    }
+}`}
+>
+  <Paso lineas="4" titulo="onBack es un callback">
+    La pantalla no conoce el `navController`. En la navegación, `onBack` acaba llamando a `popBackStack()`.
+  </Paso>
+  <Paso lineas="11-15" titulo="Guardado: se vuelve">
+    Al pasar a `Created`, esta rama entra en la composición y el `LaunchedEffect` llama a `onBack()` una vez.
+  </Paso>
+  <Paso lineas="16-25" titulo="Guardando">
+    La misma pantalla sin estado con `isCreating = true`, que desactiva los campos y los botones.
+  </Paso>
+  <Paso lineas="26-34" titulo="El formulario">
+    La pantalla normal. No pasa `isCreating`, que vale `false` por defecto.
+  </Paso>
+</Recorrido>
+
+<NoSeVio titulo="TaskCreateViewModel y la ToDoApp">
+  El `TaskCreateViewModel` de ToDoOfflineFirst no se ve: `uiState`, `subjectState`, `descriptionState` y `onSaveTask` salen por el uso. En la ToDoApp (octubre) no se ve cómo se vuelve a la lista después de "Save".
+</NoSeVio>
+
+#### Con otra clave
+
+El 27/11 y el 30/11 se usó **`LaunchedEffect(lifecycleOwner)`**, con `val lifecycleOwner = LocalLifecycleOwner.current`, para arrancar la cámara: se repite solo si cambia el `lifecycleOwner`. Está en [CameraX](/docs/2-dam/kotlin/multimedia/camerax).
+
+<NoDadoEnClase titulo="El efecto fuera del when">
+  Otra forma habitual de volver al guardar es dejar el efecto fuera del `when`, con el estado como clave. Así el formulario se sigue pintando mientras se navega.
+</NoDadoEnClase>
 
 ```kotlin title="CrearProductoScreen.kt"
 @Composable
@@ -421,14 +535,9 @@ fun CrearProductoScreen(
 }
 ```
 
-- `LaunchedEffect(state)` se ejecuta una vez cada vez que cambia `state`. Si se llamara a `onCreado()` directamente en el composable, se ejecutaría en cada recomposición y navegaría varias veces.
-- En el `NavHost`: `CrearProductoScreen(onCreado = { navController.popBackStack() })`. La pantalla sigue sin conocer el `navController`, como en clase.
-- **`LaunchedEffect(Unit)`** usa una clave que nunca cambia: se ejecuta una sola vez al entrar en la pantalla (y otra vez si sales y vuelves).
+- `LaunchedEffect(state)` se ejecuta al entrar y cada vez que cambia `state`.
+- En la versión de clase, las ramas `LoggedIn` y `Created` **no pintan nada**: hasta que se navega, la pantalla está en blanco un instante.
 - Para cargar los datos de una pantalla, mejor el `init` del ViewModel que un `LaunchedEffect(Unit)`: el ViewModel sobrevive al giro y no vuelve a cargar.
-
-<NoSeVio titulo="Volver atrás después de guardar">
-  En clase no se vio cómo volver a la lista después de pulsar "Save" en el formulario de tareas: `popBackStack` solo aparece el 18/11, en un `onBack`.
-</NoSeVio>
 
 ## Depurar la recomposición
 
@@ -488,7 +597,7 @@ fun FilaModoOscuro(
 }`}
 />
 
-<Quiz titulo="Test: estado y recomposición" descripcion="8 preguntas">
+<Quiz titulo="Test: estado y recomposición" descripcion="10 preguntas">
   <Pregunta enunciado="¿Qué es la recomposición?" explicacion="Compose vuelve a ejecutar los composables que leen un estado cuando ese estado cambia, para actualizar lo que se ve.">
     <Opcion>Compilar otra vez la app al cambiar el código.</Opcion>
     <Opcion correcta>Volver a ejecutar los composables que leen un estado cuando ese estado cambia.</Opcion>
@@ -532,6 +641,18 @@ fun FilaModoOscuro(
     <Opcion>Solo una vez en toda la vida de la app.</Opcion>
     <Opcion>Cuando el usuario pulsa la pantalla.</Opcion>
   </Pregunta>
+  <Pregunta enunciado="En la `TaskCreateScreen` del 27/11, ¿por qué `onBack()` va dentro de `LaunchedEffect(Unit)` en la rama `Created`?" explicacion="Así se llama una vez, al entrar esa rama en la composición. Suelto en el composable se repetiría en cada recomposición.">
+    <Opcion correcta>Para llamarlo una vez al pasar a `Created` y no en cada recomposición.</Opcion>
+    <Opcion>Porque `onBack` es una función `suspend`.</Opcion>
+    <Opcion>Para que se guarde la tarea.</Opcion>
+    <Opcion>Porque `Created` es un `object`.</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="¿Qué componente se usó el 23/11 para escribir la contraseña?" explicacion="`OutlinedSecureTextField` oculta lo que se escribe y se enlaza con un `TextFieldState`.">
+    <Opcion>`OutlinedTextField` con `isError = true`</Opcion>
+    <Opcion correcta>`OutlinedSecureTextField`</Opcion>
+    <Opcion>`TextField` con `KeyboardType.Decimal`</Opcion>
+    <Opcion>`TextButton`</Opcion>
+  </Pregunta>
 </Quiz>
 
 <Flashcards titulo="Repaso: estado y recomposición">
@@ -542,7 +663,8 @@ fun FilaModoOscuro(
   <Tarjeta frente="Leer un `TextFieldState`">`state.text.toString()`. Se enlaza con `OutlinedTextField(state = state)`, sin `onValueChange`.</Tarjeta>
   <Tarjeta frente="Componente controlado">Recibe su valor (`checked`, `value`) y avisa del cambio con un callback. Si el callback no cambia el estado, no se mueve.</Tarjeta>
   <Tarjeta frente="*State hoisting*">Sacar el estado de un composable y pasárselo por parámetros, con callbacks para los eventos. El estado baja, los eventos suben.</Tarjeta>
-  <Tarjeta frente="¿Para qué sirve `LaunchedEffect`?">Para lanzar algo (una corrutina) al entrar en la pantalla o cuando cambia una clave, no en cada recomposición. No se dio en clase.</Tarjeta>
+  <Tarjeta frente="¿Para qué sirve `LaunchedEffect`?">Para lanzar algo (una corrutina) al entrar en la pantalla o cuando cambia una clave, no en cada recomposición. En clase (23/11 y 27/11) se usó para navegar cuando el estado pasa a `LoggedIn` o a `Created`.</Tarjeta>
+  <Tarjeta frente="`isError`, `enabled` y `lineLimits` en un campo de texto">Lo pinta como erróneo; lo activa o desactiva; una línea (`SingleLine`) o varias (`MultiLine`).</Tarjeta>
 </Flashcards>
 
 ## Ejercicios

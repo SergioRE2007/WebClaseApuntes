@@ -15,7 +15,7 @@ El proyecto intermodular junta tres piezas, y cada una la piden profesores disti
 En esta página tienes, requisito por requisito, **en qué clase salió** (con la fecha, para que lo busques en los apuntes de ese día) y **qué te falta** para cumplirlo. Lo que no se dio en clase está explicado, con código, en estas tres secciones:
 
 <Cards>
-  <Card icon="Smartphone" title="App Android: lo que falta" href="/docs/2-dam/kotlin/para-el-proyecto" description="Localización, intent implícito, relaciones de Room, POST/PUT/DELETE con Retrofit, DataStore..." />
+  <Card icon="Smartphone" title="App Android: lo que falta" href="/docs/2-dam/kotlin/para-el-proyecto" description="Localización, intent implícito, relaciones de Room, PUT y DELETE con Retrofit, DataStore..." />
   <Card icon="Server" title="Backend: lo que falta" href="/docs/2-dam/apis/backend-proyecto" description="Seed, búsqueda con paginación, consultas relacionadas, transacciones, CORS y token." />
   <Card icon="LayoutTemplate" title="Angular: lo que falta" href="/docs/2-dam/acceso-a-datos/angular-avanzado/listado-filtros-y-token" description="Listado con filtros y paginación contra tu API, estados de carga y error, borrar con confirmación." />
 </Cards>
@@ -95,17 +95,17 @@ Los requisitos dicen que la app es de **tema libre**, que consume **la API que d
 
 | Requisito | Estado | Dónde se dio | Qué falta |
 | --- | --- | --- | --- |
-| Room (entidades y relaciones) | **A medias** | 13/11: Room 3 con KSP y Hilt, `@Entity`, `@Dao` y `@Database`. 16/11: la PokeApp leyendo de Room (solo 3 minutos). | Las relaciones (`ForeignKey`, `@Relation`), las `@Query` corregidas y leer de Room con `Flow`. Ojo: Room 3 no escribe `@Relation` igual que Room 2. |
-| Retrofit o Ktor contra tu API | **A medias** | 26/10: Retrofit 3 con Gson, `Response<T>`, DataSource y `toModel()`. 09/11: con `Flow`. | En clase solo hubo `GET` contra PokeAPI. Faltan `POST`, `PUT` y `DELETE`, llamar a tu API desde el emulador y mandar el token. |
-| Dos CRUD en modelos relacionados | **A medias** | ToDoApp (09/10 a 23/10): crear, listar y ver el detalle de tareas en memoria. | Editar y borrar, y que los dos modelos estén relacionados (en Room y en la API). |
-| Navegación con Compose | **Dado** | 09/10: rutas tipadas, `NavHost` y `toRoute`. 09/11: `savedStateHandle.toRoute`. 18/11: grafos anidados. | No es obligatorio, pero casi todas las apps lo necesitan: barra inferior, login con `popUpTo` y volver atrás después de guardar. |
+| Room (entidades y relaciones) | **A medias** | 13/11: Room 3 con KSP y Hilt, `@Entity`, `@Dao` (`@Insert`, `@Update`) y `@Database`. 16/11: `@Query` con y sin parámetro, DAO con `Flow`, `@Delete`, mapeos y `@Singleton` en la base de datos, en ToDoOfflineFirst y PokeApp2627. | Las relaciones (`ForeignKey`, `@Relation`), `@Upsert` u `onConflict` para lo que se vuelve a descargar, las migraciones y desde dónde llamar a `refresh()`. Ojo: Room 3 no escribe `@Relation` igual que Room 2. |
+| Retrofit o Ktor contra tu API | **A medias** | 26/10: Retrofit 3 con Gson, `Response<T>`, DataSource y `toModel()`. 09/11: con `Flow`. 23/11: `@POST` con `@Body` (login contra una API propia). 25/11: `@Query` y el token con un interceptor de OkHttp. | `PUT` y `DELETE`, llamar a **tu** API desde el emulador (`10.0.2.2` y `http`) y guardar el token en DataStore (en clase va en memoria). |
+| Dos CRUD en modelos relacionados | **A medias** | ToDoApp (09/10 a 23/10): crear, listar y ver el detalle de tareas en memoria. 16/11: ToDoOfflineFirst crea y lista en Room, y el DAO tiene `@Delete`. | Editar (`update` quedó en `TODO()`), conectar el borrado con la pantalla, y que los dos modelos estén relacionados en Room y en la API. |
+| Navegación con Compose | **Dado** | 09/10: rutas tipadas, `NavHost` y `toRoute`. 09/11: `savedStateHandle.toRoute`. 18/11: grafos anidados. 23/11: login con `popUpTo`. 27/11: navegación troceada y volver atrás después de guardar. | Nada obligatorio. Casi todas las apps usan además una barra inferior, y del `popUpTo` del login no se ve si lleva `inclusive`. |
 | Material 3 | **Dado** | Todo el curso. 18/11: `TopAppBar`. | Nada. |
-| Hilt en repositorios, ViewModels y red | **Dado** | 09/10: `@Binds` y `@HiltViewModel`. 26/10: `NetworkModule` con `@Provides` y `@HiltAndroidApp`. 13/11: el módulo de Room. | Poner `@Singleton` en los `@Provides` del módulo de Room (el 13/11 no lo llevaban; el `@Provides` de Retrofit del 26/10 sí lo tenía). |
+| Hilt en repositorios, ViewModels y red | **Dado** | 09/10: `@Binds` y `@HiltViewModel`. 26/10: `NetworkModule` con `@Provides` y `@HiltAndroidApp`. 13/11: módulo de Room. 16/11: el de Room con `@Singleton`. 25/11: `DependencyCycle` y `dagger.Lazy`. | Nada. Al copiar, parte del módulo de Room del 16/11: en el del 13/11 faltaba `@Singleton`. |
 | ViewModel para el estado | **Dado** | 07/10, 16/10 (`StateFlow`), 23/10 (estados sellados) y 09/11 (`stateIn`). | Nada. |
-| Corrutinas | **Dado** | 23/10: `suspend` y `viewModelScope.launch`. 09/11: `Flow` y por qué no `GlobalScope`. | Capturar los errores de red para que la app no se caiga. |
-| Localización inglés y español | **No dado** | 07/10: la TipCalculator usa `stringResource(R.string.x)` y ya trae `values-es/strings.xml`, pero no se explicó cómo localizar la app. | Todo. |
+| Corrutinas | **Dado** | 23/10: `suspend` y `viewModelScope.launch`. 09/11: `Flow` y por qué no `GlobalScope`. 16/11: `withContext(Dispatchers.IO)`. | Capturar los errores de red para que la app no se caiga. |
+| Localización inglés y español | **No dado** | 07/10: la TipCalculator usa `stringResource(R.string.x)` y ya trae `values-es/strings.xml`, pero no se explicó cómo localizar la app. 18/11 y 27/11: se usa `stringResource` en algún texto. | Todo. |
 | Intent implícito | **No dado** | Nunca. | Todo. |
-| DataStore para preferencias | **A medias** | 18/11: modo oscuro con `booleanPreferencesKey`. | No se ve el módulo que crea el `DataStore` ni cómo llega el modo oscuro al tema. |
+| DataStore para preferencias | **A medias** | 18/11: modo oscuro con `booleanPreferencesKey` y el `DataStoreModule`. 23/11: `MainActivity` lee el modo oscuro guardado. | No se ve la línea en la que el modo oscuro llega al tema. Guardar el token en DataStore no se ha dado. |
 
 ### Entregas y evaluación de la app
 
@@ -232,7 +232,7 @@ Repasa con estas tarjetas: en el frente está lo que te pueden pedir y detrás, 
     <Opcion>Filtrando el array en el componente</Opcion>
   </Pregunta>
   <Pregunta tipo="vf" enunciado="Si tu listado tiene muchos datos, vale con descargarlos todos y filtrar y ordenar en Angular." respuesta={false} explicacion="Los requisitos lo dicen expresamente: los criterios se mandan al backend y se convierten en consultas del ORM." />
-  <Pregunta enunciado="¿Qué le faltaba al módulo de Room que se hizo con Hilt el 13/11?" explicacion="Sus `@Provides` no llevaban `@Singleton`, así que Hilt crearía una base de datos nueva en cada inyección. El `@Provides` de Retrofit del 26/10 sí lo llevaba, y `@HiltAndroidApp` y los `@Binds` ya estaban.">
+  <Pregunta enunciado="¿Qué le faltaba al módulo de Room que se hizo con Hilt el 13/11?" explicacion="Sus `@Provides` no llevaban `@Singleton`, así que Hilt crearía una base de datos nueva en cada inyección. El `@Provides` de Retrofit del 26/10 sí lo llevaba, y `@HiltAndroidApp` y los `@Binds` ya estaban. El 16/11 el de la base de datos ya lo lleva.">
     <Opcion>`@HiltAndroidApp` en la clase `Application`</Opcion>
     <Opcion correcta>`@Singleton` en los `@Provides`</Opcion>
     <Opcion>`@Binds` para los repositorios</Opcion>

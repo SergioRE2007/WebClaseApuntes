@@ -1,0 +1,502 @@
+---
+title: "CameraX: la vista previa"
+description: "Dependencias de CameraX 1.7.0, el error Duplicate class found, el caso de uso Preview, bindCamera con ProcessCameraProvider y el visor CameraXViewfinder de Compose. Clase del 27/11."
+icon: Camera
+---
+
+**CameraX** es la librería de Jetpack para usar la cámara. En clase se montó con ella una pantalla que enseña la imagen en directo a toda la pantalla, con un botón encima. El botón se conectó el 30/11 y está en [Hacer la foto](/docs/2-dam/kotlin/multimedia/tomar-foto). Antes de llegar aquí, el permiso de cámara tiene que estar concedido: mira [Permisos](/docs/2-dam/kotlin/multimedia/permisos).
+
+<DeClase fecha="27/11" proyecto="ToDoOfflineFirst" rama="login" />
+
+<Callout type="idea" title="Lo que vas a aprender">
+  - Qué es un caso de uso de CameraX.
+  - Qué dependencias hacen falta y por qué salió `Duplicate class found`.
+  - Cómo llega la imagen del caso de uso `Preview` a Compose.
+  - Cómo asociar la cámara al ciclo de vida de la pantalla con `bindCamera`.
+</Callout>
+
+## Casos de uso
+
+En CameraX, cada cosa que haces con la cámara es un **caso de uso**. La documentación que se vio en clase nombra cuatro, y se pueden combinar:
+
+| Caso de uso | Para qué | ¿En el código de clase? |
+| --- | --- | --- |
+| Preview | Ver la imagen en directo | Sí, 27/11 |
+| Image capture | Hacer fotos | Sí, se crea el 27/11 y la foto se hace el 30/11 |
+| Image analysis | Procesar cada imagen con código | No, solo en la documentación |
+| Video capture | Grabar vídeo | No, solo en la documentación |
+
+Hay dos formas de usarla:
+
+- **`CameraController`**: la más sencilla. Va con una `PreviewView`, que es una vista clásica de Android.
+- **`CameraProvider`**: la más flexible. **Es la que se usa en clase**, con `CameraXViewfinder`, el visor para Compose.
+
+<NoDadoEnClase titulo="CameraController en código">
+  Solo se vio su ejemplo en la documentación. En el proyecto no se usa.
+</NoDadoEnClase>
+
+## Dependencias
+
+```kotlin title="app/build.gradle.kts"
+// Camara
+implementation(libs.androidx.camera.camera2)
+implementation("androidx.camera:camera-lifecycle:1.7.0")
+implementation("androidx.camera:camera-view:1.7.0")
+implementation("androidx.camera:camera-compose:1.7.0")
+implementation("androidx.camera:camera-extensions:1.7.0")
+//implementation("androidx.camera:camera-viewfinder-compose:1.0.0-alpha02")
+```
+
+El alias `libs.androidx.camera.camera2` es `androidx.camera:camera-camera2:1.7.0`. La tilde de <Dudoso>`// Camara`</Dudoso> no se lee bien. También se repasó que en `settings.gradle.kts` estuvieran `google()` y `mavenCentral()`, sin cambiar nada.
+
+- `camera-camera2`: lo básico. Ya trae `camera-core`.
+- `camera-lifecycle`: `ProcessCameraProvider`.
+- `camera-compose`: `CameraXViewfinder`.
+- `camera-view`: la de `PreviewView`. El código de clase **no la usa**.
+- `camera-extensions`: efectos extra del fabricante. El código de clase tampoco la usa.
+
+<NoSeVio titulo="libs.versions.toml">
+  No se abre el catálogo, así que no se ve cómo queda declarado el alias.
+</NoSeVio>
+
+### `Duplicate class found`
+
+Con la última línea sin comentar, la compilación falló en la tarea `:app:checkDebugDuplicateClasses`.
+
+<Callout type="error" title="Salió en clase: Duplicate class found">
+  La **misma clase** llega por dos dependencias. Las clases de `viewfinder-compose-1.7.0` y `viewfinder-core-1.7.0` chocan con las de `camera-viewfinder-compose:1.0.0-alpha02` y `camera-viewfinder-core:1.4.0-alpha07`.
+
+  Se arregló **comentando** `camera-viewfinder-compose`, que se había añadido a mano. La sincronización de Gradle acabó en `BUILD SUCCESSFUL` (09:15) y la app ya compiló y se instaló a las 09:24. Las 1.7.0 ya llegan a través de las otras dependencias de CameraX (esto último es explicación añadida).
+</Callout>
+
+El mensaje dice en qué librerías está repetida la clase. Suele sobrar la que has añadido tú y que otra ya traía.
+
+<Comparar titulo="Versiones repetidas a mano">
+  <Lado tipo="evitar">
+
+```kotlin
+implementation(libs.androidx.camera.camera2)
+implementation("androidx.camera:camera-lifecycle:1.7.0")
+implementation("androidx.camera:camera-view:1.7.0")
+implementation("androidx.camera:camera-compose:1.7.0")
+implementation("androidx.camera:camera-extensions:1.7.0")
+```
+
+Una en el catálogo y cuatro con la versión escrita. Si se sube una y se olvida otra, pueden dejar de encajar.
+
+  </Lado>
+  <Lado tipo="bien">
+
+```toml title="gradle/libs.versions.toml"
+[versions]
+camerax = "1.7.0"
+
+[libraries]
+androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camerax" }
+androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
+androidx-camera-compose = { module = "androidx.camera:camera-compose", version.ref = "camerax" }
+```
+
+```kotlin title="app/build.gradle.kts"
+implementation(libs.androidx.camera.camera2)
+implementation(libs.androidx.camera.lifecycle)
+implementation(libs.androidx.camera.compose)
+```
+
+Una sola versión para todas, y solo las tres que usa el código. Este catálogo no es el de clase, que no se ve.
+
+  </Lado>
+</Comparar>
+
+## El recorrido de la imagen
+
+La idea más importante del tema: `Preview` no pinta nada. **Pide una superficie** donde pintar, con un objeto `SurfaceRequest`, y es la pantalla la que se la da.
+
+<Flujo
+  titulo="De la cámara a la pantalla"
+  nodos={["Pantalla", "ViewModel", "CameraProvider", "Preview"]}
+>
+  <Mensaje de="Pantalla" a="ViewModel" titulo="bindCamera(lifecycleOwner)">
+    Al entrar, el `LaunchedEffect` pide asociar la cámara. El estado todavía es `null` y no se pinta el visor.
+  </Mensaje>
+  <Mensaje de="ViewModel" a="CameraProvider" titulo="bindToLifecycle(...)">
+    Cuando `awaitInstance` devuelve el proveedor, se le asocian la cámara trasera y los casos de uso.
+  </Mensaje>
+  <Mensaje de="CameraProvider" a="Preview" titulo="Arranca">
+    El caso de uso `Preview` queda activo y necesita dónde pintar.
+  </Mensaje>
+  <Mensaje de="Preview" a="ViewModel" tipo="respuesta" titulo="SurfaceRequest">
+    Llama a su `SurfaceProvider`, y el ViewModel guarda la petición en `_uiState`.
+  </Mensaje>
+  <Mensaje de="ViewModel" a="Pantalla" tipo="respuesta" titulo="uiState ya no es null">
+    Compose recompone y pinta `CameraXViewfinder(surfaceRequest = it)`, que entrega la superficie. Se ve la imagen.
+  </Mensaje>
+</Flujo>
+
+## El ViewModel
+
+Esta es la versión final del 27/11. El 30/11 se le ven además `takePhoto()`, el `try`/`catch` y varios comentarios.
+
+<Recorrido
+  titulo="features/task/ui/CameraViewModel.kt (27/11)"
+  lenguaje="kotlin"
+  codigo={`@HiltViewModel
+class CameraViewModel
+@Inject constructor(
+    @ApplicationContext val context: Context,
+): ViewModel() {
+
+    private val _uiState = MutableStateFlow<SurfaceRequest?>(null)
+    val uiState: StateFlow<SurfaceRequest?> = _uiState.asStateFlow()
+
+    private val previewUseCase = Preview.Builder().build().apply {
+        setSurfaceProvider {
+            request -> _uiState.value = request
+        }
+    }
+
+    private val captureUseCase = ImageCapture.Builder()
+        .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+        .build()
+
+    fun bindCamera(lifeCycleOwner: LifecycleOwner) {
+        viewModelScope.launch {
+            val cameraProvider = ProcessCameraProvider.awaitInstance(context)
+            val cameraSelector = CameraSelector.Builder()
+                .requireLensFacing(CameraSelector.LENS_FACING_BACK)
+                .build()
+            cameraProvider.unbindAll()
+            cameraProvider.bindToLifecycle(
+                lifeCycleOwner,
+                cameraSelector,
+                previewUseCase,
+                captureUseCase
+            )
+        }
+
+    }
+}`}
+>
+  <Paso lineas="1-5" titulo="Un ViewModel con contexto">
+    CameraX necesita un `Context`. `@ApplicationContext` hace que Hilt le pase el de la **aplicación**, que vive tanto como la app. Guardar el de la Activity en un ViewModel sería una fuga de memoria.
+  </Paso>
+  <Paso lineas="7-8" titulo="El estado es la petición">
+    El estado de la pantalla es el propio `SurfaceRequest?`. Empieza en `null`.
+  </Paso>
+  <Paso lineas="10-14" titulo="Caso de uso de preview">
+    Cada vez que `Preview` necesita una superficie, llama a esta lambda con la petición y se publica en el estado.
+  </Paso>
+  <Paso lineas="16-18" titulo="Caso de uso de captura">
+    `ImageCapture` hace la foto. `CAPTURE_MODE_MINIMIZE_LATENCY` prioriza que salga rápido.
+  </Paso>
+  <Paso lineas="20-22" titulo="Esperar al proveedor">
+    `awaitInstance` es `suspend`: espera a tener el proveedor de la cámara. Por eso va en `viewModelScope.launch`.
+  </Paso>
+  <Paso lineas="23-25" titulo="Elegir la cámara">
+    `LENS_FACING_BACK` es la trasera.
+  </Paso>
+  <Paso lineas="26" titulo="Soltar lo anterior">
+    `unbindAll()` libera los casos de uso que hubiera asociados.
+  </Paso>
+  <Paso lineas="27-32" titulo="Asociar al ciclo de vida">
+    Los casos de uso son un `vararg`: se pasan seguidos. A partir de aquí, la cámara se abre y se cierra sola con el ciclo de vida de la pantalla.
+  </Paso>
+</Recorrido>
+
+Algunos de los imports que se leen:
+
+```kotlin
+import androidx.camera.core.Preview
+import androidx.camera.core.SurfaceRequest
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.lifecycle.awaitInstance
+import androidx.lifecycle.LifecycleOwner
+import dagger.hilt.android.qualifiers.ApplicationContext
+```
+
+<Callout type="warn" title="Hay dos Preview">
+  Aquí es `androidx.camera.core.Preview`. Si el IDE importa `androidx.compose.ui.tooling.preview.Preview`, que es la **anotación** de Compose, `Preview.Builder()` no existe. `awaitInstance` es una función de extensión y también necesita su import.
+</Callout>
+
+<NoSeVio titulo="Los imports de CameraSelector e ImageCapture">
+  No se llegan a ver en las capturas.
+</NoSeVio>
+
+## La pantalla
+
+La primera versión que funcionó, a las 10:04:
+
+```kotlin title="features/task/ui/TaskCameraScreen.kt (primera versión)"
+@Composable
+fun TaskCameraScreen(
+    modifier: Modifier = Modifier,
+    viewModel: CameraViewModel = hiltViewModel(),
+    onBack: ()->Unit,
+
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    // Vincula la cámara al ciclo de vida cuando se monta la pantalla o cambia el lente
+    LaunchedEffect(lifecycleOwner) {
+        viewModel.bindCamera(lifecycleOwner)
+    }
+
+    uiState?.let {
+        CameraXViewfinder(
+            surfaceRequest = it,
+            modifier = modifier.fillMaxSize()
+        )
+    }
+}
+```
+
+- `LocalLifecycleOwner.current` (de `androidx.lifecycle.compose`) da el **ciclo de vida** de la pantalla. Lo pone la pantalla, no el ViewModel, porque el ViewModel puede vivir más que ella.
+- `LaunchedEffect(lifecycleOwner)` llama a `bindCamera` al entrar y si cambia el dueño del ciclo de vida.
+- `uiState?.let { }` pinta el visor solo cuando ya hay `SurfaceRequest`.
+- `CameraXViewfinder` se importa de `androidx.camera.compose`.
+
+<Callout type="error" title="Salió en clase: uiState.lensFacing">
+  El efecto apareció como `LaunchedEffect(lifecycleOwner, uiState.lensFacing)` y no compilaba. Se declaró `lifecycleOwner` y se quitó `uiState.lensFacing`: el estado es un `SurfaceRequest?` y no tiene esa propiedad. Parece <Dudoso nota="Aparece de golpe, con su comentario. No se sabe de dónde sale.">pegado de un ejemplo con más estado</Dudoso>.
+</Callout>
+
+### El botón encima del visor
+
+Al final de la clase se añade un botón redondo. Primero estaba dentro de la `Column` del visor, pero el visor ocupa toda la pantalla y lo deja sin sitio (el motivo es explicación añadida). Se movió a una **segunda `Column`**, que se dibuja encima de la primera:
+
+```kotlin title="features/task/ui/TaskCameraScreen.kt (27/11, 10:19)"
+    Column(
+        modifier = modifier.fillMaxSize()
+    ) {
+        uiState?.let {
+            CameraXViewfinder(
+                surfaceRequest = it,
+                modifier = modifier.fillMaxSize()
+            )
+        }
+    }
+    Column(
+        modifier = modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Bottom
+    ) {
+
+        FilledIconButton(
+            onClick = {},
+            modifier = Modifier.size(64.dp)
+
+        ) {
+            Icon(camera, contentDescription = "Camera")
+        }
+        Spacer(modifier = Modifier.height(64.dp))
+    }
+}
+```
+
+`Arrangement.Bottom` lo baja, `CenterHorizontally` lo centra y el `Spacer` lo separa 64 dp del borde. `camera` es un `ImageVector` de `core/ui/icon/camera.kt`. El 27/11 el botón **todavía no hace nada**.
+
+<Callout type="error" title="Salió en clase: No target device found">
+  Al ejecutar salió «Error running 'app'. No target device found»: estaba elegido el emulador Pixel 7a API 31. Se cambió al móvil real en la lista de dispositivos.
+</Callout>
+
+## Para no copiarlo sin pensar
+
+<Comparar titulo="El modifier y las dos columnas">
+  <Lado tipo="evitar">
+
+```kotlin
+Column(
+    modifier = modifier.fillMaxSize()
+) {
+    uiState?.let {
+        CameraXViewfinder(
+            surfaceRequest = it,
+            modifier = modifier.fillMaxSize()
+        )
+    }
+}
+Column(
+    modifier = modifier.fillMaxSize(),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.Bottom
+) {
+    // Botón
+}
+```
+
+El `modifier` recibido se aplica tres veces: si trae un `padding`, el visor lo recibe dos veces. Y `onBack` no se usa, así que no hay botón para volver.
+
+  </Lado>
+  <Lado tipo="bien">
+
+```kotlin
+Scaffold(
+    modifier = modifier.fillMaxSize(),
+    topBar = {
+        ApplicationTopBar(
+            text = "Camera",
+            showNavigation = true,
+            onBack = onBack,
+        )
+    }
+) { padding ->
+    Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+        uiState?.let {
+            CameraXViewfinder(
+                surfaceRequest = it,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        FilledIconButton(
+            onClick = { },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 64.dp)
+                .size(64.dp)
+        ) {
+            Icon(camera, contentDescription = "Camera")
+        }
+    }
+}
+```
+
+El `modifier` recibido se usa una vez, en la raíz. Un `Box` superpone sus hijos y `align` coloca el botón. `ApplicationTopBar`, la barra de clase, da el botón de volver.
+
+  </Lado>
+</Comparar>
+
+Más detalles del código de clase:
+
+- `bindCamera` va sin `try`/`catch`: si la cámara no está disponible, la excepción tira la app. El 30/11 ya lo lleva; está en [Hacer la foto](/docs/2-dam/kotlin/multimedia/tomar-foto).
+- El parámetro se llama `lifeCycleOwner` en el ViewModel y `lifecycleOwner` en la pantalla. Es lo mismo.
+- El comentario «o cambia el lente» no coincide con el código: el efecto solo depende de `lifecycleOwner` y la cámara trasera está fija.
+- `val context` es público en el ViewModel. Bastaría `private val`.
+
+<Comparar titulo="El paquete del icono">
+  <Lado tipo="evitar">
+
+```kotlin
+// core/ui/icon/camera.kt
+package com.example.test
+```
+
+Es el paquete que traía el código generado. Compila, pero no es el de la carpeta.
+
+  </Lado>
+  <Lado tipo="bien">
+
+```kotlin
+// core/ui/icon/camera.kt
+package com.turingalan.todoofflinefirst.core.ui.icon
+```
+
+El import de la pantalla pasa a ser `com.turingalan.todoofflinefirst.core.ui.icon.camera`.
+
+  </Lado>
+</Comparar>
+
+## Practica
+
+<CompletarCodigo
+  titulo="Asociar la vista previa"
+  enunciado="Completa bindCamera para usar la cámara delantera."
+  lenguaje="kotlin"
+  codigo={`fun bindCamera(lifecycleOwner: LifecycleOwner) {
+    [[viewModelScope]].launch {
+        val cameraProvider = ProcessCameraProvider.[[awaitInstance]](context)
+        val cameraSelector = CameraSelector.Builder()
+            .requireLensFacing(CameraSelector.[[LENS_FACING_FRONT]])
+            .build()
+        cameraProvider.[[unbindAll]]()
+        cameraProvider.[[bindToLifecycle]](lifecycleOwner, cameraSelector, previewUseCase)
+    }
+}`}
+/>
+
+<Quiz titulo="Test: CameraX">
+  <Pregunta enunciado="¿Qué dos casos de uso se crean en el `CameraViewModel`?" explicacion="Image analysis y Video capture solo salieron en la documentación.">
+    <Opcion correcta>`Preview`</Opcion>
+    <Opcion correcta>`ImageCapture`</Opcion>
+    <Opcion>Image analysis</Opcion>
+    <Opcion>Video capture</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="¿Qué forma de usar CameraX se siguió en clase?" explicacion="`CameraController` solo se vio en la documentación.">
+    <Opcion>`CameraController` con `PreviewView`</Opcion>
+    <Opcion correcta>`CameraProvider` con `CameraXViewfinder`</Opcion>
+    <Opcion>Un intent a la app de cámara</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="¿Por qué salió `Duplicate class found`?" explicacion="Las clases del visor llegaban por dos dependencias. Se comentó `camera-viewfinder-compose:1.0.0-alpha02`.">
+    <Opcion>Por dos composables con el mismo nombre</Opcion>
+    <Opcion correcta>Porque la misma clase llegaba por dos dependencias</Opcion>
+    <Opcion>Porque faltaba `google()` en los repositorios</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="¿Qué guarda el estado del `CameraViewModel`?" explicacion="El propio `SurfaceRequest?`, que empieza en `null`.">
+    <Opcion>Un `Bitmap` con la imagen</Opcion>
+    <Opcion correcta>Un `SurfaceRequest?`</Opcion>
+    <Opcion>Un `Boolean` que dice si hay permiso</Opcion>
+  </Pregunta>
+  <Pregunta tipo="vf" enunciado="`ProcessCameraProvider.awaitInstance(context)` es una función `suspend`." respuesta={true} explicacion="Por eso se llama dentro de `viewModelScope.launch`." />
+  <Pregunta enunciado="¿De qué paquete es el `Preview` del ViewModel?" explicacion="El de Compose es una anotación para previsualizar composables.">
+    <Opcion correcta>`androidx.camera.core`</Opcion>
+    <Opcion>`androidx.compose.ui.tooling.preview`</Opcion>
+    <Opcion>`androidx.camera.view`</Opcion>
+  </Pregunta>
+  <Pregunta tipo="vf" enunciado="Al acabar la clase del 27/11, el botón de la cámara ya hacía la foto." respuesta={false} explicacion="Tenía `onClick = {}`. `takePhoto()` es del 30/11." />
+</Quiz>
+
+<Flashcards titulo="Repaso: CameraX">
+  <Tarjeta frente="Caso de uso">Cada cosa que se hace con la cámara: `Preview`, `ImageCapture`…</Tarjeta>
+  <Tarjeta frente="`SurfaceRequest`">La petición de `Preview` para que alguien le dé una superficie donde pintar.</Tarjeta>
+  <Tarjeta frente="`CameraXViewfinder`">El composable que recibe el `SurfaceRequest` y enseña la imagen.</Tarjeta>
+  <Tarjeta frente="`unbindAll()`">Suelta los casos de uso que estuvieran asociados.</Tarjeta>
+  <Tarjeta frente="`bindToLifecycle(...)`">Asocia cámara y casos de uso a un ciclo de vida: la cámara se abre y se cierra con él.</Tarjeta>
+  <Tarjeta frente="`LocalLifecycleOwner.current`">El dueño del ciclo de vida de la pantalla actual.</Tarjeta>
+  <Tarjeta frente="`Duplicate class found`">La misma clase llega por dos dependencias. Se quita la que sobra.</Tarjeta>
+</Flashcards>
+
+## Ejercicios
+
+<Ejercicio titulo="El orden de la imagen" dificultad="facil">
+  Ordena: (a) la pantalla pinta `CameraXViewfinder`; (b) `Preview` llama a su `SurfaceProvider`; (c) `LaunchedEffect` llama a `bindCamera`; (d) `_uiState` deja de ser `null`; (e) `bindToLifecycle`.
+
+  <Pista>Nada arranca hasta que se asocia el caso de uso al ciclo de vida.</Pista>
+
+  <Solucion>
+    c, e, b, d, a.
+  </Solucion>
+</Ejercicio>
+
+<Ejercicio titulo="Mientras no hay imagen" dificultad="media">
+  Cuando el estado es `null`, el visor no se pinta. Haz que, mientras tanto, se vea un `CircularProgressIndicator` centrado.
+
+  <Pista>Guarda el estado en una variable local para que Kotlin haga el smart cast: `uiState` es una propiedad delegada (`by`).</Pista>
+
+  <Solucion>
+
+```kotlin
+val request = uiState
+Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    if (request == null) {
+        CircularProgressIndicator()
+    } else {
+        CameraXViewfinder(
+            surfaceRequest = request,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+}
+```
+
+  </Solucion>
+</Ejercicio>
+
+## Resumen
+
+<Glosario titulo="Conceptos clave">
+  <Termino nombre="CameraX">Librería de Jetpack para la cámara, basada en casos de uso.</Termino>
+  <Termino nombre="Preview">Caso de uso que da la imagen en directo. Pide una superficie con un `SurfaceRequest`.</Termino>
+  <Termino nombre="ProcessCameraProvider">Da acceso a las cámaras y asocia los casos de uso a un ciclo de vida.</Termino>
+  <Termino nombre="CameraSelector">Elige la cámara: trasera o delantera.</Termino>
+  <Termino nombre="CameraXViewfinder">Visor de CameraX para Compose.</Termino>
+</Glosario>
+
+<MarcarCompletado />

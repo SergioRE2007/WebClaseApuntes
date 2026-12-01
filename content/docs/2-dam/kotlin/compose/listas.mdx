@@ -126,13 +126,13 @@ fun TaskListScreen(
         modifier = modifier.fillMaxSize(),
         floatingActionButton = {
             FloatingActionButton(onClick = toCreate) {
-                Icon(painterResource(id = R.drawable.add_24px), contentDescription = "Create")
+                Icon(painterResource(R.drawable.add_24px), contentDescription = "Create")
             }
         }
     ) { innerPadding ->
         val modifier = Modifier
-            .consumeWindowInsets(paddingValues = innerPadding)
-            .padding(paddingValues = innerPadding)
+            .consumeWindowInsets(innerPadding)
+            .padding(innerPadding)
         LazyColumn(modifier = modifier) {
             item { if (isLoading) CircularProgressIndicator() }
             items(items = tasks, key = { it.id }) {
@@ -167,8 +167,9 @@ fun TaskListScreen(
   </Paso>
 </Recorrido>
 
-- El icono se lee <Dudoso nota="Otra captura lee `add_24dp`.">`add_24px`</Dudoso> y el final de las líneas de `consumeWindowInsets(...).padding(...)` sale cortado en varias capturas <Dudoso />.
-- La primera versión (09/10) pintaba `items = repository.readAll()` y luego `viewModel.readAll()`, una lista normal que no se actualizaba. Desde el 23/10 recibe `tasks` del estado.
+- El final de la línea `consumeWindowInsets(...).padding(...)` sale cortado <Dudoso nota="Se lee `.padding(inner`, compatible con `innerPadding`." />.
+- Al empezar la clase del 09/10, la lista llamaba a `viewModel.readAll()`, que todavía no existía: salía en rojo, y los `it` de dentro también, porque dependen de `items`. Se volvió a `repository.readAll()` y, al final de esa clase, otra vez a `viewModel.readAll()`, ya creado. Era una lista normal que no se actualizaba. Desde el 23/10 recibe `tasks` del estado.
+- El 23/10, al pasar el estado a un tipo sellado, `items = state` dejó `it` en rojo: `state` ya no era una lista. Se arregló sacando antes la lista en el `when`. En ese primer código la propiedad de `Success` se llamaba `task`; la versión final es `tasks`.
 
 ## La fila de cada pokémon
 
@@ -281,7 +282,7 @@ El resumen en texto: `TaskCard` recibe `() -> Unit`, la lista lo construye con `
 
 ## Lista vacía, cargando y con datos
 
-<DeClase fecha="18/11" proyecto="ToDoOfflineFirst" />
+<DeClase fecha="16/11, 18/11" proyecto="ToDoOfflineFirst" />
 
 El 18/11, la versión sin estado de la lista distinguía tres casos con un `when` sin argumento (cada rama es una condición):
 
@@ -297,12 +298,15 @@ when {
   No se ve el código de `NoTasksComponent` (el aviso de "no hay tareas") ni el resto del `when` (18/11).
 </NoSeVio>
 
+- El estado `Initial` se pinta con `isEmpty = true`, así que al abrir la app puede verse un momento el aviso de lista vacía ("Nothing to show") aunque haya tareas. Es mejor pintarlo como cargando.
+- El borrado no está conectado: en lo que se ve (16/11 y 18/11), la pantalla con estado pasa `onDelete = {}`, aunque el ViewModel ya tiene `onDelete(id)`.
+
 Es buena idea tener siempre los tres estados: **cargando**, **vacío** (con un texto que lo diga, en vez de una pantalla en blanco) y **con datos**.
 
 ## Márgenes y separación entre filas <NoDadoEnClase inline />
 
 <NoDadoEnClase>
-  En clase las filas iban pegadas. Estos parámetros de `LazyColumn` no salieron, pero son los estándar para separarlas.
+  Estos parámetros no salieron en una `LazyColumn`, pero son los estándar para separar las filas. `Arrangement.spacedBy` sí se usó el 27/11, en una `Column`.
 </NoDadoEnClase>
 
 ```kotlin

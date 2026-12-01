@@ -9,6 +9,8 @@
     "hilt",
     "hilt-modulos",
     "navegacion",
+    "login-y-sesion",
+    "firebase-auth",
     "todoapp"
   ]
 }

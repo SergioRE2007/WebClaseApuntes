@@ -1,0 +1,743 @@
+---
+title: Login y sesión
+description: El login de ToDoOfflineFirst paso a paso. El usuario como Flow de Result, excepciones propias, AuthFakeLogin, LoginViewModel, LoginScreen con LaunchedEffect y la navegación con popUpTo para que atrás no vuelva al login.
+icon: LogIn
+---
+
+import { LoginEstados } from '@/components/temas/arquitectura/login-estados';
+
+El 23/11 se hizo el **login** de ToDoOfflineFirst: una pantalla con email y contraseña que, si todo va bien, deja pasar a las tareas. Se montó primero con una fuente de datos **falsa**, y en la misma clase se cambió por Firebase y por una API propia sin tocar ni la pantalla ni el ViewModel.
+
+<DeClase fecha="23/11" proyecto="ToDoOfflineFirst" rama="login" nota="paquete com.turingalan.todoofflinefirst" />
+
+<Callout type="idea" title="Lo que vas a aprender">
+  - Representar la sesión con un `Flow<Result<User>>`.
+  - Usar `kotlin.Result` y excepciones propias para distinguir los fallos.
+  - Convertir ese `Result` en estados de pantalla.
+  - Navegar como reacción al estado con `LaunchedEffect`.
+  - Sacar el login de la pila con `popUpTo`.
+</Callout>
+
+## Las piezas
+
+Es la misma cadena de [capas](/docs/2-dam/kotlin/arquitectura/capas) de siempre, en una feature nueva, `features/auth`:
+
+<Mermaid
+  titulo="Capas del login (23/11)"
+  chart={`flowchart TD
+    UI["LoginScreen"] -->|"login()"| VM["LoginViewModel"]
+    VM --> REPO["AuthRepository<br/>(interfaz)"]
+    IMPL["AuthRepositoryImpl"] -.->|"implementa"| REPO
+    IMPL --> DS["AuthDatasource<br/>(interfaz)"]
+    FAKE["AuthFakeLogin"] -.->|"implementa"| DS
+    FIRE["AuthFirebase"] -.->|"implementa"| DS
+    API["SocietyDatasource"] -.->|"implementa"| DS`}
+/>
+
+Hay **una interfaz y tres implementaciones**. Cuál se usa lo decide una línea del módulo de Hilt:
+
+| Implementación | Contra qué comprueba | Dónde se explica |
+| --- | --- | --- |
+| `AuthFakeLogin` | Un email y una contraseña escritos en el código | En esta página |
+| `AuthFirebase` | Firebase Auth | [Firebase Auth](/docs/2-dam/kotlin/arquitectura/firebase-auth) |
+| `SocietyDatasource` | Una API propia con Retrofit | [OkHttp y el token](/docs/2-dam/kotlin/datos/okhttp-y-token) |
+
+<Callout type="warn" title="Los nombres cambian el 25/11">
+  Aquí van los nombres del 23/11. Dos días después, `AuthDatasource` es `AuthRemoteDatasource`, `AuthFakeLogin` es `AuthRemoteFakeLogin`, `AuthFirebase` es `AuthRemoteFirebase` y `SocietyDatasource` es `SocietyRemoteDatasource`. Además, `AuthRepositoryImpl` recibe también un `AuthLocalDatasource`, y las interfaces del repositorio y del DataSource ganan una función `search()`.
+</Callout>
+
+## El contrato: la sesión es un flujo
+
+```kotlin title="features/auth/data/repository/AuthRepository.kt"
+interface AuthRepository {
+
+    val user: Flow<Result<User>>
+
+    suspend fun login(email:String,password:String)
+    suspend fun logout()
+}
+```
+
+`AuthDatasource` tiene las mismas tres declaraciones. Lo importante es que **`login()` no devuelve nada**. En Java lo normal sería un `User login(...)`; aquí `login()` solo cambia el flujo `user`, y se entera todo el que lo esté recogiendo. Así, la sesión se puede observar desde cualquier sitio de la app, no solo desde quien pulsó el botón.
+
+<NoSeVio titulo="La clase User">
+  `User` no se abre en ninguna captura. Por cómo se usa, tiene `email` y `token`.
+</NoSeVio>
+
+### Qué es Result
+
+`kotlin.Result` es una caja con dos posibilidades: un valor o una excepción.
+
+| Código | Qué hace |
+| --- | --- |
+| `Result.success(x)` | Crea un resultado bueno con el valor `x`. |
+| `Result.failure(e)` | Crea un resultado malo con la excepción `e`. **No la lanza**: la guarda. |
+| `result.isSuccess` | Si fue bien. |
+| `result.getOrNull()` | El valor, o `null` si falló. |
+| `result.exceptionOrNull()` | La excepción, o `null` si fue bien. |
+| `runCatching { ... }` | Ejecuta un bloque y, si lanza una excepción, la convierte en `Result.failure`. |
+
+### Excepciones propias
+
+Hay dos motivos para que no haya usuario: que nadie haya entrado todavía o que las credenciales estén mal. Los dos son un `Result.failure`, y se distinguen por el **tipo** de la excepción:
+
+```kotlin title="features/auth/data/remote/exception/"
+class CredentialsNotValidException(): Exception("Credenciales no validas")
+
+class UserIsNotLoggedInException(): Exception()
+```
+
+Es como `class X extends Exception` en Java. Fíjate en que la segunda **no lleva mensaje**: será importante.
+
+## La fuente falsa
+
+Sirve para montar toda la pantalla sin depender de la red. El email y la contraseña van como `[oculto]`.
+
+<Recorrido
+  titulo="features/auth/data/remote/AuthFakeLogin.kt"
+  lenguaje="kotlin"
+  codigo={`class AuthFakeLogin @Inject constructor(): AuthDatasource {
+
+    private val _user: MutableStateFlow<Result<User>> =
+        MutableStateFlow<Result<User>>(Result.failure(UserIsNotLoggedInException()))
+    override val user: Flow<Result<User>> = _user.asStateFlow()
+
+    override suspend fun login(email: String, password: String) {
+        delay(2.seconds)
+        if (email == "[oculto]" && password == "[oculto]") {
+            _user.value = Result.success(User(
+                email = email,
+                token = "El token"
+            ))
+        }
+        else{
+            _user.value = Result.failure(CredentialsNotValidException())
+        }
+    }
+
+    override suspend fun logout() {
+        TODO("Not yet implemented")
+    }
+}`}
+>
+  <Paso lineas="3-5" titulo="Al empezar no hay nadie">
+    El flujo necesita un valor inicial: un `failure` con `UserIsNotLoggedInException`. Fuera solo se ve `user`, de solo lectura.
+  </Paso>
+  <Paso lineas="8" titulo="Red simulada">
+    `delay(2.seconds)` espera dos segundos sin bloquear. Así da tiempo a ver la rueda de carga.
+  </Paso>
+  <Paso lineas="9-14" titulo="Credenciales buenas">
+    Se publica un `Result.success` con el `User`. El token es un texto cualquiera.
+  </Paso>
+  <Paso lineas="15-17" titulo="Credenciales malas">
+    Se publica otro `failure`, esta vez con `CredentialsNotValidException`.
+  </Paso>
+  <Paso lineas="20-22" titulo="Cerrar sesión, sin hacer">
+    Si se llama, `TODO()` lanza `NotImplementedError`.
+  </Paso>
+</Recorrido>
+
+El repositorio se limita a delegar en el DataSource:
+
+```kotlin title="features/auth/data/repository/AuthRepositoryImpl.kt (23/11)"
+class AuthRepositoryImpl @Inject constructor(
+    private val remote: AuthDatasource
+): AuthRepository {
+    override val user: Flow<Result<User>> = remote.user
+
+    override suspend fun login(email: String, password: String)  = remote.login(email,password)
+
+    override suspend fun logout() {
+
+    }
+
+}
+```
+
+`logout()` está vacío, y sigue igual en lo que se ve el 25/11: cerrar sesión no hace nada.
+
+## El ViewModel: de Result a estado de pantalla
+
+La pantalla no debería saber qué es un `Result`. El ViewModel lo traduce a una [clase sellada de estados](/docs/2-dam/kotlin/arquitectura/estados-de-pantalla):
+
+```kotlin title="features/auth/ui/LoginViewModel.kt (los estados)"
+sealed class LoginUiState {
+    object Initial: LoginUiState()
+    object LogginIn: LoginUiState()
+    data class Error(val message: String): LoginUiState()
+    data class LoggedIn(val user: User): LoginUiState()
+}
+```
+
+`LogginIn` está escrito así, con la errata. Esta es la versión corregida, la de las 14:02 (hora de la grabación):
+
+<Recorrido
+  titulo="features/auth/ui/LoginViewModel.kt"
+  lenguaje="kotlin"
+  codigo={`@HiltViewModel
+class LoginViewModel @Inject constructor(
+    private val repository: AuthRepository,
+): ViewModel() {
+
+    private val _uiState = MutableStateFlow<LoginUiState>(LoginUiState.Initial)
+    val uiState = _uiState.asStateFlow()
+
+    val emailTextFieldState = TextFieldState()
+    val passwordTextFieldState = TextFieldState()
+
+    init {
+        viewModelScope.launch {
+            repository.user.collect {
+                result ->
+                    if (result.isSuccess) {
+                        _uiState.value = LoginUiState.LoggedIn(result.getOrNull()!!)
+                    }
+                    else {
+                        if (result.exceptionOrNull()!! is CredentialsNotValidException)
+                            _uiState.value = LoginUiState.Error("Errrorrrr!!!")
+                        else
+                            _uiState.value = LoginUiState.Initial
+                    }
+            }
+        }
+    }
+
+    fun login() {
+        viewModelScope.launch {
+            _uiState.value = LoginUiState.LogginIn
+            val email = emailTextFieldState.text.toString()
+            val password = passwordTextFieldState.text.toString()
+            repository.login(email,password)
+        }
+    }
+}`}
+>
+  <Paso lineas="6-10" titulo="Estado y campos">
+    El estado empieza en `Initial`. Los dos campos del formulario son `TextFieldState`, como en la pantalla de crear tarea.
+  </Paso>
+  <Paso lineas="12-14" titulo="Escuchar la sesión">
+    `collect` es `suspend`, así que tiene que ir dentro de una corrutina. En clase se escribió primero directamente en el `init` y después se metió en `viewModelScope.launch`.
+  </Paso>
+  <Paso lineas="16-18" titulo="Ha entrado">
+    Un `success` pasa a `LoggedIn`. El `!!` no falla: si `isSuccess` es `true`, hay valor.
+  </Paso>
+  <Paso lineas="19-24" titulo="Credenciales malas o nadie">
+    `is` mira el tipo de la excepción. Solo las credenciales malas son un error para el usuario; que no haya entrado nadie es el formulario normal.
+  </Paso>
+  <Paso lineas="29-36" titulo="Pulsar el botón">
+    Primero publica `LogginIn` y después llama al repositorio. No espera ninguna respuesta: si el login cambia `user`, se entera el `collect` de arriba.
+  </Paso>
+</Recorrido>
+
+- <Dudoso nota="El número de erres no se puede contar con seguridad.">`"Errrorrrr!!!"`</Dudoso>: es el texto fijo que se dejó al corregir el fallo.
+
+### La caída por message!!
+
+La primera versión sacaba el texto del propio fallo, y **la app se cerraba nada más abrirla** con un `NullPointerException` en `LoginUiState.Error(message!!)`. Pasó por dos cosas a la vez (la explicación es nuestra; en clase se ven el error y el arreglo):
+
+1. El valor inicial de `user` es un `failure`, así que el `else` se ejecuta al arrancar, antes de que nadie escriba nada.
+2. Esa excepción es `UserIsNotLoggedInException`, que no lleva mensaje. `message` es un `String?` y vale `null`.
+
+Primero se puso un texto fijo, y entonces la pantalla arrancaba con el error en rojo. Después se arregló mirando el tipo.
+
+<Comparar titulo="Sacar el mensaje de un Result.failure">
+  <Lado tipo="evitar" titulo="Primera versión de clase">
+
+```kotlin
+else {
+    val message = result.exceptionOrNull()!!.message
+    _uiState.value = LoginUiState.Error(message!!)
+}
+```
+
+`message` puede ser `null` en cualquier excepción. Además, que no haya entrado nadie no es un error que haya que enseñar.
+
+  </Lado>
+  <Lado tipo="bien">
+
+```kotlin
+repository.user.collect { result ->
+    _uiState.value = result.fold(
+        onSuccess = { LoginUiState.LoggedIn(it) },
+        onFailure = { error ->
+            when (error) {
+                is UserIsNotLoggedInException -> LoginUiState.Initial
+                is CredentialsNotValidException ->
+                    LoginUiState.Error("Email o contraseña incorrectos")
+                else -> LoginUiState.Error("No se ha podido iniciar sesión")
+            }
+        }
+    )
+}
+```
+
+<NoDadoEnClase inline /> `fold` obliga a tratar los dos casos y no hace falta ningún `!!`. El texto lo decide la app según el tipo, y cualquier otro fallo que llegue por `user` también se enseña.
+
+  </Lado>
+</Comparar>
+
+## Pruébalo
+
+Cambia la implementación y la versión del `collect`, y mira qué valores pasan por `user` y por `uiState`. La primera versión del `collect` se cae nada más abrir. Con `AuthFirebase` y los datos malos, se queda cargando: es el fallo que se explica en [Firebase Auth](/docs/2-dam/kotlin/arquitectura/firebase-auth).
+
+<LoginEstados />
+
+## La pantalla
+
+Como en la ToDoApp, hay dos composables: `LoginScreen`, que lee el estado, y `LoginContent`, que solo pinta.
+
+```kotlin title="features/auth/ui/LoginScreen.kt"
+@Composable
+fun LoginScreen(
+    modifier: Modifier = Modifier,
+    viewModel: LoginViewModel = hiltViewModel(),
+    toRegister: () -> Unit,
+    toHome: () -> Unit,
+){
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    when(uiState) {
+        LoginUiState.Initial -> {
+            LoginContent(
+                modifier = modifier,
+                emailState = viewModel.emailTextFieldState,
+                passwordState = viewModel.passwordTextFieldState,
+                isLoggingIn = false,
+                errorMessage = null,
+                onLoginClick = { viewModel.login() },
+                onRegisterClick = toRegister
+            )
+        }
+        is LoginUiState.Error -> {
+            LoginContent(
+                modifier = modifier,
+                emailState = viewModel.emailTextFieldState,
+                passwordState = viewModel.passwordTextFieldState,
+                isLoggingIn = false,
+                errorMessage = (uiState as LoginUiState.Error).message,
+                onLoginClick = { viewModel.login() },
+                onRegisterClick = toRegister
+            )
+        }
+        is LoginUiState.LoggedIn -> {
+            LaunchedEffect(Unit) {
+                toHome()
+            }
+        }
+        LoginUiState.LogginIn ->
+            LoginContent(
+                modifier = modifier,
+                emailState = viewModel.emailTextFieldState,
+                passwordState = viewModel.passwordTextFieldState,
+                isLoggingIn = true,
+                errorMessage = null,
+                onLoginClick = { viewModel.login() },
+                onRegisterClick = toRegister
+            )
+    }
+}
+```
+
+### Navegar con LaunchedEffect
+
+Navegar no depende de pulsar el botón, sino de que el estado llegue a `LoggedIn`. Por eso se hace desde esa rama. Pero una función `@Composable` se puede ejecutar muchas veces (en cada recomposición), y no queremos navegar muchas veces.
+
+`LaunchedEffect(Unit) { ... }` ejecuta el bloque **una vez**, en una corrutina, cuando ese punto entra en la composición. `Unit` es la clave: como nunca cambia, no se repite mientras siga en pantalla.
+
+La rama `LoggedIn` no pinta nada. Por eso, cuando `toHome` todavía estaba vacío, al entrar la pantalla **se quedaba en blanco**.
+
+<Comparar titulo="Leer el mensaje del estado">
+  <Lado tipo="evitar">
+
+```kotlin
+when(uiState) {
+    is LoginUiState.Error -> {
+        LoginContent(
+            // ...
+            errorMessage = (uiState as LoginUiState.Error).message,
+        )
+    }
+    // ...
+}
+```
+
+Hace falta el `as` porque `uiState` es una variable delegada (`by`) y el compilador no puede hacer *smart cast* con ella.
+
+  </Lado>
+  <Lado tipo="bien">
+
+```kotlin
+when (val state = uiState) {
+    is LoginUiState.Error -> {
+        LoginContent(
+            // ...
+            errorMessage = state.message,
+        )
+    }
+    // ...
+}
+```
+
+<NoDadoEnClase inline /> Guardando el valor en un `val` local, el *smart cast* funciona.
+
+  </Lado>
+</Comparar>
+
+### El formulario
+
+Cuerpo de `LoginContent`, dentro de una `Column` centrada que empieza con el título "Welcome Back" y acaba con un `TextButton` para ir al registro:
+
+```kotlin title="features/auth/ui/LoginScreen.kt (LoginContent, fragmento)"
+val isError = errorMessage != null
+OutlinedTextField(
+    label = { Text("Email") },
+    state = emailState,
+    modifier = Modifier.fillMaxWidth(),
+    enabled = !isLoggingIn,
+    lineLimits = TextFieldLineLimits.SingleLine,
+    isError = isError
+)
+OutlinedSecureTextField(
+    label = { Text("Password") },
+    state = passwordState,
+    modifier = Modifier.fillMaxWidth(),
+    enabled = !isLoggingIn,
+    isError = isError
+)
+errorMessage?.let {
+    Text(
+        text = errorMessage,
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier.padding(bottom = 16.dp)
+    )
+}
+Spacer(modifier = Modifier.height(16.dp))
+Button(
+    onClick = onLoginClick,
+    modifier = Modifier.fillMaxWidth(),
+    enabled = !isLoggingIn && passwordState.text.isNotBlank() && emailState.text.isNotBlank()
+) {
+    if (isLoggingIn) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(24.dp),
+            color = MaterialTheme.colorScheme.onPrimary,
+            strokeWidth = 2.dp
+        )
+    } else {
+        Text("Login")
+    }
+}
+```
+
+- `OutlinedSecureTextField` es el campo de contraseña: tapa lo que se escribe y es de una línea.
+- `isError` pinta el campo en rojo, y el texto usa `colorScheme.error`.
+- El botón solo se activa con los dos campos rellenos. En clase se probó primero con `isBlank()` en la contraseña, que lo dejaba al revés, y se cambió a `isNotBlank()` en los dos campos.
+- Mientras se entra, los campos se desactivan y el botón enseña la rueda en lugar del texto.
+
+<NoSeVio titulo="Lo que falta de estas pantallas">
+  No se ve la declaración de los parámetros `onLoginClick` y `onRegisterClick` de `LoginContent`, ni el código de `RegisterScreen`.
+</NoSeVio>
+
+## La navegación
+
+### Los grafos
+
+Primero, con `toHome` yendo a `Routes.TaskList`, se comprobó que el login funcionaba. Después se separaron las pantallas en dos [grafos anidados](/docs/2-dam/kotlin/arquitectura/navegacion): `AuthFeature` (login y registro) y `TaskFeature` (tareas). El `startDestination` del `NavHost` pasa a ser `Routes.AuthFeature`, y el grafo `SettingsFeature` del 18/11 ya no está: `Settings` es ahora un destino suelto.
+
+<Mermaid
+  titulo="Grafos desde el 23/11"
+  chart={`flowchart TD
+    NH["NavHost<br/>startDestination = Routes.AuthFeature"] --> AF["AuthFeature<br/>startDestination = Login"]
+    NH --> TF["TaskFeature<br/>startDestination = TaskList"]
+    NH --> S["Settings"]
+    AF --> L["Login"]
+    AF --> R["Register"]
+    TF --> TL["TaskList"]
+    TF --> TD["TaskDetail"]
+    TF --> TC["TaskCreate"]`}
+/>
+
+```kotlin title="core/ui/navigation/MainNavigation.kt (23/11, el grafo de login)"
+navigation<Routes.AuthFeature>(
+    startDestination = Routes.Login
+) {
+
+    composable<Routes.Login> {
+        LoginScreen(
+            toRegister = {
+                navController.navigate(Routes.Register)
+            },
+            toHome = {
+                navController.navigate(Routes.TaskFeature) {
+                    popUpTo<Routes.AuthFeature>(
+
+                    )
+                }
+            }
+        )
+
+    }
+    composable<Routes.Register> {
+        RegisterScreen()
+    }
+}
+```
+
+`toHome` navega **al grafo** y Navigation abre su pantalla de inicio, `TaskList`.
+
+### popUpTo: que atrás no vuelva al login
+
+Sin nada más, `navigate` pone las tareas **encima** del login, y con atrás se volvería a él. `popUpTo<Ruta>` va en la lambda de `navigate` y saca de la pila lo que haya por encima de esa ruta **antes** de meter la nueva.
+
+<Tabs items={['Sin popUpTo', 'Con popUpTo']}>
+  <Tab value="Sin popUpTo">
+
+| Momento | Pila (la última es la que se ve) |
+| --- | --- |
+| Al abrir | `AuthFeature` → `Login` |
+| Después de entrar | `AuthFeature` → `Login` → `TaskFeature` → `TaskList` |
+| Al pulsar atrás | `AuthFeature` → `Login` (vuelve al login) |
+
+Y con este código es peor: el `LoginViewModel` de esa entrada sigue en `LoggedIn`, así que `LaunchedEffect` se ejecuta otra vez al volver y te manda de nuevo a las tareas. No podrías salir de la app con atrás (esto se deduce del código; en clase no se prueba).
+
+  </Tab>
+  <Tab value="Con popUpTo">
+
+| Momento | Qué pasa |
+| --- | --- |
+| Al abrir | La pila es `AuthFeature` → `Login` |
+| Se quita lo que hay por encima de `AuthFeature` | `Login` sale de la pila |
+| Después de entrar | Arriba del todo están `TaskFeature` → `TaskList` |
+| Al pulsar atrás | No queda ninguna pantalla a la que volver: se sale de la app |
+
+  </Tab>
+</Tabs>
+
+<Comparar titulo="Quitar el login de la pila">
+  <Lado tipo="evitar" titulo="Así se hizo el 23/11">
+
+```kotlin
+navController.navigate(Routes.TaskFeature) {
+    popUpTo<Routes.AuthFeature>(
+
+    )
+}
+```
+
+Quita lo que hay por encima de `AuthFeature` (el login), pero no pide quitar el propio grafo.
+
+  </Lado>
+  <Lado tipo="bien">
+
+```kotlin
+navController.navigate(Routes.TaskFeature) {
+    popUpTo<Routes.AuthFeature> {
+        inclusive = true
+    }
+}
+```
+
+<NoDadoEnClase inline /> Con `inclusive = true` se quita también el grafo. Es la forma habitual.
+
+  </Lado>
+</Comparar>
+
+<DeClase fecha="27/11" proyecto="ToDoOfflineFirst" rama="login" nota="la navegación ya está troceada en extensiones" />
+
+El 27/11 el destino es una extensión privada, `NavGraphBuilder.loginScreen(navController)`, que lleva lo mismo, pero con <Dudoso nota="La captura se corta ahí. No se ve si dentro pone `inclusive = true`.">`popUpTo<Routes.AuthFeature> {`</Dudoso>: ya abre una lambda.
+
+<NoSeVio titulo="Dentro del popUpTo del 27/11">
+  La captura se corta justo después de la llave, así que no se sabe si lleva `inclusive = true`.
+</NoSeVio>
+
+## El recorrido completo
+
+<Flujo
+  titulo="Entrar con la fuente falsa"
+  nodos={["LoginScreen", "ViewModel", "Repositorio", "AuthFakeLogin", "NavHost"]}
+>
+  <Mensaje de="ViewModel" a="Repositorio" titulo="user.collect">
+    En su `init`, el ViewModel empieza a recoger `user`. Llega el valor inicial y el estado es `Initial`.
+  </Mensaje>
+  <Mensaje de="LoginScreen" a="ViewModel" titulo="login()">
+    El usuario pulsa el botón. El ViewModel publica `LogginIn` y la pantalla enseña la rueda.
+  </Mensaje>
+  <Mensaje de="ViewModel" a="Repositorio" titulo="login(email,password)">
+    Saca el texto de los dos `TextFieldState` y llama al repositorio.
+  </Mensaje>
+  <Mensaje de="Repositorio" a="AuthFakeLogin" titulo="remote.login(...)">
+    El repositorio delega. La fuente falsa espera dos segundos.
+  </Mensaje>
+  <Mensaje de="AuthFakeLogin" a="AuthFakeLogin" titulo="_user.value = success">
+    Las credenciales son buenas y cambia el flujo. `login()` no devuelve nada.
+  </Mensaje>
+  <Mensaje de="AuthFakeLogin" a="ViewModel" tipo="respuesta" titulo="Result.success(User)">
+    El `collect` recibe el valor nuevo y publica `LoggedIn(user)`.
+  </Mensaje>
+  <Mensaje de="ViewModel" a="LoginScreen" tipo="respuesta" titulo="LoggedIn">
+    La pantalla recompone y entra en la rama del `LaunchedEffect`.
+  </Mensaje>
+  <Mensaje de="LoginScreen" a="NavHost" titulo="toHome()">
+    El `NavHost` navega a `TaskFeature` y quita el login con `popUpTo`.
+  </Mensaje>
+</Flujo>
+
+## Dónde queda la sesión
+
+El `User` con su token vive **en memoria**, en el `MutableStateFlow` del DataSource, que es único gracias al `@Singleton` del `@Binds`. Al cerrar la app se pierde (con Firebase, es su SDK el que guarda la sesión y la recupera al abrir). Cómo se manda ese token en las peticiones está en [OkHttp y el token](/docs/2-dam/kotlin/datos/okhttp-y-token).
+
+<NoDadoEnClase>
+  Guardar el token en DataStore, para que la sesión sobreviva al cierre de la app, no salió en clase.
+</NoDadoEnClase>
+
+<NoSeVio titulo="Volver al login al cerrar sesión">
+  El 25/11 `TaskListViewModel` tiene un `onLogout()` que llama a `authRepository.logout()`, pero ese `logout()` está vacío y no se ve ninguna navegación de vuelta al login.
+</NoSeVio>
+
+<Callout type="warn" title="Otras cosas de este código que no conviene copiar">
+  - Email y contraseña escritos en el código de `AuthFakeLogin`. Si haces uno, inventa los datos: acaban en Git.
+  - `logout()` con `TODO()` en la fuente falsa: si se llegara a llamar, la app se cerraría.
+  - La rama `LoggedIn` en blanco. Queda mejor pintar una rueda de carga mientras se navega.
+</Callout>
+
+## Practica
+
+<CompletarCodigo
+  titulo="Publicar el resultado del login"
+  enunciado="Completa la fuente falsa para que avise a quien observa user."
+  lenguaje="kotlin"
+  codigo={`override suspend fun login(email: String, password: String) {
+    if (email == "ana@ejemplo.com" && password == "1234") {
+        _user.value = Result.[[success]](User(email = email, token = "t"))
+    } else {
+        _user.value = Result.[[failure]](CredentialsNotValidException())
+    }
+}`}
+/>
+
+<CompletarCodigo
+  titulo="Navegar al entrar"
+  lenguaje="kotlin"
+  codigo={`is LoginUiState.LoggedIn -> {
+    [[LaunchedEffect]](Unit) {
+        toHome()
+    }
+}`}
+/>
+
+<Quiz titulo="Test: login y sesión" descripcion="8 preguntas">
+  <Pregunta enunciado="¿Qué devuelve `login()` en `AuthRepository`?" explicacion="No devuelve nada. Cambia el flujo `user`, y el ViewModel se entera porque lo está recogiendo en su `init`.">
+    <Opcion>Un `Result<User>`</Opcion>
+    <Opcion>Un `Boolean`</Opcion>
+    <Opcion correcta>Nada: el resultado llega por el flujo `user`</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="En la versión corregida, ¿cómo distingue el ViewModel entre credenciales malas y que no haya entrado nadie?" explicacion="Los dos son `Result.failure`. Se mira con `is` si la excepción es `CredentialsNotValidException`.">
+    <Opcion>Por el mensaje de la excepción</Opcion>
+    <Opcion correcta>Por el tipo de la excepción, con `is`</Opcion>
+    <Opcion>Porque uno es `success` y el otro `failure`</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="¿Por qué se cerraba la app nada más abrirla?" explicacion="El valor inicial de `user` es un `failure` con `UserIsNotLoggedInException`, que no lleva mensaje. `message` es `null` y `message!!` lanza `NullPointerException`.">
+    <Opcion>Porque no había conexión a Internet</Opcion>
+    <Opcion correcta>Por `message!!`: la excepción inicial no lleva mensaje</Opcion>
+    <Opcion>Porque faltaba `@HiltViewModel`</Opcion>
+  </Pregunta>
+  <Pregunta tipo="vf" enunciado="`Result.failure(e)` lanza la excepción `e`." respuesta={false} explicacion="La guarda dentro del `Result`. Se recupera con `exceptionOrNull()`." />
+  <Pregunta enunciado="¿Para qué sirve el `LaunchedEffect(Unit)` de la rama `LoggedIn`?" explicacion="Ejecuta `toHome()` una vez al entrar en la composición. Llamándolo directamente se repetiría en cada recomposición.">
+    <Opcion>Para pintar la rueda de carga</Opcion>
+    <Opcion correcta>Para llamar a `toHome()` una sola vez, y no en cada recomposición</Opcion>
+    <Opcion>Para guardar el token</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="¿Qué hace `popUpTo<Routes.AuthFeature>()` en clase?" explicacion="Saca de la pila lo que hay por encima de `AuthFeature` antes de navegar, así que atrás no vuelve al login.">
+    <Opcion>Navega a `AuthFeature`</Opcion>
+    <Opcion correcta>Saca de la pila lo que hay por encima de `AuthFeature` antes de poner la ruta nueva</Opcion>
+    <Opcion>Cierra la sesión del usuario</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="¿Qué condiciones activan el botón de login?" explicacion="`!isLoggingIn` y los dos campos con `isNotBlank()`. El formato del email no se comprueba.">
+    <Opcion correcta>Que no se esté entrando ya</Opcion>
+    <Opcion correcta>Que los dos campos tengan texto</Opcion>
+    <Opcion>Que el email lleve arroba</Opcion>
+  </Pregunta>
+  <Pregunta tipo="vf" enunciado="En clase, el token del login se guarda en DataStore." respuesta={false} explicacion="Vive en memoria, dentro del `User` del flujo. Guardarlo en DataStore no se dio." />
+</Quiz>
+
+<Flashcards titulo="Repaso: login">
+  <Tarjeta frente="`Flow<Result<User>>`">La sesión como flujo: cada valor es un usuario (`success`) o el motivo de que no lo haya (`failure`).</Tarjeta>
+  <Tarjeta frente="Las dos excepciones propias">`UserIsNotLoggedInException` (nadie ha entrado, sin mensaje) y `CredentialsNotValidException` (credenciales malas).</Tarjeta>
+  <Tarjeta frente="Los cuatro estados del login">`Initial`, `LogginIn`, `Error(message)` y `LoggedIn(user)`.</Tarjeta>
+  <Tarjeta frente="¿Por qué `collect` va en `viewModelScope.launch`?">Porque es `suspend`: solo se puede llamar desde una corrutina o desde otra función `suspend`.</Tarjeta>
+  <Tarjeta frente="Campo de contraseña de Material 3">`OutlinedSecureTextField`.</Tarjeta>
+  <Tarjeta frente="¿Qué añade `inclusive = true` en `popUpTo`?">Que se quite también la propia ruta indicada. El 23/11 no se puso, y el 27/11 no se ve.</Tarjeta>
+</Flashcards>
+
+## Ejercicios
+
+<Ejercicio titulo="Cerrar sesión en la fuente falsa" dificultad="facil">
+  En clase `logout()` está sin hacer en `AuthFakeLogin` y vacío en `AuthRepositoryImpl`. Escribe los dos para que, al cerrar sesión, `user` avise de que ya no hay nadie dentro.
+
+  <Pista>Que no haya entrado nadie ya tiene su propio `Result.failure`.</Pista>
+  <Pista>El repositorio solo tiene que delegar en `remote`.</Pista>
+
+  <Solucion>
+
+```kotlin title="AuthFakeLogin.kt"
+override suspend fun logout() {
+    _user.value = Result.failure(UserIsNotLoggedInException())
+}
+```
+
+```kotlin title="AuthRepositoryImpl.kt"
+override suspend fun logout() = remote.logout()
+```
+
+  </Solucion>
+</Ejercicio>
+
+<Ejercicio titulo="Volver al login al cerrar sesión" dificultad="dificil">
+  Con el `logout()` del ejercicio anterior, haz que la lista de tareas vuelva al login en cuanto la sesión se cierre, sin que atrás permita regresar a las tareas. No se dio en clase: es aplicar lo mismo en el otro sentido. Hazlo con la fuente falsa atada en el `@Binds` (el 25/11 se llama `AuthRemoteFakeLogin`) y deja vacío su `search()`: con el `TODO()` de clase, la app se cerraría al entrar en las tareas, porque `TaskListViewModel` lo llama en su `init`.
+
+  <Pista>`TaskListViewModel` ya recibe un `AuthRepository` (`authRepository`) desde el 25/11. Convierte su `user` en un `StateFlow<Boolean>` con `map` y `stateIn`.</Pista>
+  <Pista>En la pantalla, un `LaunchedEffect` con ese booleano como clave. En el `NavHost`, `popUpTo` del grafo de tareas con `inclusive = true`.</Pista>
+
+  <Solucion>
+
+```kotlin title="TaskListViewModel.kt (añadido)"
+val loggedOut: StateFlow<Boolean> = authRepository.user
+    .map { it.isFailure }
+    .stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = false
+    )
+```
+
+```kotlin title="TaskListScreen.kt (añadido)"
+val loggedOut by viewModel.loggedOut.collectAsStateWithLifecycle()
+
+LaunchedEffect(loggedOut) {
+    if (loggedOut) toLogin()
+}
+```
+
+```kotlin title="MainNavigation.kt (el callback)"
+toLogin = {
+    navController.navigate(Routes.AuthFeature) {
+        popUpTo<Routes.TaskFeature> { inclusive = true }
+    }
+}
+```
+
+`toLogin: () -> Unit` es un parámetro nuevo de `TaskListScreen`. La clave del `LaunchedEffect` es el propio booleano, así que se vuelve a ejecutar cuando cambia. El valor inicial es `false` para no echar al usuario antes de saber si hay sesión.
+
+  </Solucion>
+</Ejercicio>
+
+## Resumen
+
+<Glosario titulo="Conceptos clave">
+  <Termino nombre="Result">Un valor o una excepción, sin lanzarla.</Termino>
+  <Termino nombre="Excepción propia">Clase que hereda de `Exception`. Su tipo dice qué ha fallado.</Termino>
+  <Termino nombre="LaunchedEffect">Ejecuta un bloque al entrar en la composición, y otra vez si cambia su clave.</Termino>
+  <Termino nombre="popUpTo">Saca de la pila lo que hay por encima de una ruta antes de navegar.</Termino>
+</Glosario>
+
+<MarcarCompletado />

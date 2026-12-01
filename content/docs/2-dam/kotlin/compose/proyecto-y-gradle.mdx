@@ -61,6 +61,10 @@ En Android Studio, **New Project** y la plantilla de actividad vacía con Compos
 | `build.gradle.kts` (raíz) | Los plugins que usa el proyecto, declarados sin aplicar. |
 | `gradle/libs.versions.toml` | El **catálogo de versiones**: todas las versiones y librerías en un solo sitio. |
 
+<Callout type="warn" title="El archivo tiene que ser .kt">
+  Al crear un archivo, elige **New → Kotlin Class/File** y no *Java Class*. Si escribes Kotlin en un `.java`, casi todo sale en rojo aunque el código esté bien (lo tienes en [Kotlin básico](/docs/2-dam/kotlin/compose/kotlin-basico#kotlin-dentro-de-un-java)). La carpeta se llama `java` en los dos casos.
+</Callout>
+
 Según crecía el proyecto, en clase se organizó **por *features***: `core/ui`, `core/di`, `features/<x>/data`, `features/<x>/ui`... Esa organización se explica en el [bloque de arquitectura](/docs/2-dam/kotlin/arquitectura/capas).
 
 ## `MainActivity` y `setContent`
@@ -126,15 +130,16 @@ Text(stringResource(id = R.string.tipLabel))
 Text(stringResource(id = R.string.splitLabel, splitResult))
 ```
 
-- **`painterResource(R.drawable.x)`** carga una imagen o un icono vectorial de `res/drawable`. En la TipCalculator, `icon_calculate_24.xml`; en la ToDoApp, el icono de añadir, <Dudoso nota="Otra captura lee `add_24dp`.">`R.drawable.add_24px`</Dudoso>.
+- **`painterResource(R.drawable.x)`** carga una imagen o un icono vectorial de `res/drawable`. En la TipCalculator, `icon_calculate_24.xml`; en la ToDoApp, el icono de añadir, `R.drawable.add_24px`.
 - **`stringResource(R.string.x)`** carga un texto de `strings.xml`. Si el texto tiene un hueco de formato, los argumentos van detrás: `stringResource(R.string.splitLabel, splitResult)`.
-- `stringResource` recibe siempre un **id** (`R.string.algo`), no un texto. El 18/11 se leyó `stringResource("Create task")` <Dudoso nota="Así no compila: stringResource recibe un id R.string.x. Seguramente era otra cosa o un texto de ayuda del IDE." />.
+- `stringResource` recibe siempre un **id** (`R.string.algo`), no un texto. El 18/11 y el 27/11 se ve en el editor `stringResource("Create task")` o `stringResource("Save")`: es que Android Studio **pliega** el `R.string.x` y enseña su texto sobre un fondo gris. Escrito hay un id, cuyo nombre no se ve <Dudoso nota="El nombre de cada recurso `R.string` no se llega a ver." />.
+- El 27/11 hay textos escritos a mano (`Text("Attach photo from camera")`) al lado de otros con `stringResource`. Mejor todos como recurso: los escritos a mano no se pueden traducir.
 - El proyecto de la TipCalculator ya tenía `values/strings.xml` y `values-es/strings.xml` desde el principio.
 
 ### Localización en inglés y español <NoDadoEnClase inline />
 
 <NoDadoEnClase>
-  En clase solo se nombró `stringResource` el 07/10. Cómo se monta la traducción completa no se vio: está explicado, con las dos carpetas `values` y `values-es`, los huecos de formato y el Translations Editor, en [Intent implícito y localización](/docs/2-dam/kotlin/para-el-proyecto/intent-y-localizacion).
+  En clase se usó `stringResource` (07/10, 18/11 y 27/11), pero cómo se monta la traducción completa no se vio: está explicado, con las dos carpetas `values` y `values-es`, los huecos de formato y el Translations Editor, en [Intent implícito y localización](/docs/2-dam/kotlin/para-el-proyecto/intent-y-localizacion).
 </NoDadoEnClase>
 
 ## Gradle: los tres archivos
@@ -264,7 +269,7 @@ Es un resumen del archivo de clase: quedan fuera `buildTypes`, `compileOptions` 
 Compose son muchas librerías (`ui`, `material3`, `ui-tooling-preview`, `foundation`...) que tienen que ir en versiones compatibles entre sí. El <Concepto termino="BOM" definicion="Bill of Materials: una dependencia que fija la versión de todas las librerías de Compose a la vez. Por eso esas librerías se escriben sin versión.">BOM</Concepto> lo resuelve: añades **una** dependencia con versión, envuelta en `platform(...)`, y el resto de librerías de Compose van **sin versión**.
 
 ```kotlin title="app/build.gradle.kts"
-implementation(platform(libs.androidx.compose.bom))   // fija las versiones (en clase, 2026.02.01)
+implementation(platform(libs.androidx.compose.bom))   // fija las versiones (en el proyecto Room, 2026.02.01)
 implementation(libs.androidx.compose.material3)       // sin versión: la pone el BOM
 ```
 
@@ -282,6 +287,41 @@ androidx-compose-material3 = { group = "androidx.compose.material3", name = "mat
 
 <NoDadoEnClase inline /> Lo mismo pasa con los iconos de Material: `implementation("androidx.compose.material:material-icons-core")` va **sin versión** porque también la pone el BOM. Lo necesitas para usar `Icons.Default.Home` y compañía (no salió en clase; ver [Material 3](/docs/2-dam/kotlin/compose/material-3#iconos)).
 
+### El mismo plugin, en dos sitios
+
+<DeClase fecha="09/10, 16/11" proyecto="ToDoApp, PokeApp2627 y ToDoOfflineFirst" />
+
+Un plugin se declara en el proyecto con su versión y `apply false`, y en `:app` se aplica **sin versión ni `apply false`**. El 09/10, la línea del plugin de serialización se pegó en `:app` tal cual:
+
+<Comparar titulo="El plugin de serialización en app/build.gradle.kts">
+  <Lado tipo="evitar">
+
+```kotlin
+plugins {
+    // ...
+    kotlin("plugin.serialization") version "2.0.21" apply false
+}
+```
+
+Con `apply false` el plugin **no se aplica** en el módulo, y lo que se quería era aplicarlo. No se ve si se corrigió en el momento <Dudoso nota="No hay capturas de cómo quedó la línea en :app el 09/10." />. Además, la versión es 2.0.21 y el Kotlin del proyecto, 2.2.10.
+
+  </Lado>
+  <Lado tipo="bien" titulo="ToDoOfflineFirst (16/11)">
+
+```kotlin
+plugins {
+    // ...
+    kotlin("plugin.serialization")
+}
+```
+
+La versión va solo en el `build.gradle.kts` del proyecto. Lo suyo es que sea la misma que la de Kotlin.
+
+  </Lado>
+</Comparar>
+
+Para qué hace falta está en [Navegación](/docs/2-dam/kotlin/arquitectura/navegacion).
+
 ### Sync Now
 
 Cada vez que tocas un archivo de Gradle, Android Studio enseña la barra **Sync Now**: hasta que sincronizas, el IDE no conoce las librerías nuevas y marca el código en rojo. Después de cambiar el catálogo, Gradle tampoco puede reutilizar la *configuration cache* y la siguiente compilación tarda más.
@@ -297,26 +337,30 @@ Cada vez que tocas un archivo de Gradle, Android Studio enseña la barra **Sync 
 | `minSdk` | La versión **más antigua** en la que se puede **instalar**. | 35 |
 
 - El 13/11 el proyecto compilaba contra `android-36.1` y una librería pedía `compileSdk 37`. Se arregló subiendo a `release(37)`, `minSdk 35` y `targetSdk 37`, y el sync descargó la **Android SDK Platform 37.1**.
-- `compileSdk { version = release(37) { minorApiLevel = 1 } }` es la **sintaxis nueva de AGP 9** (el plugin de Android, en clase 9.2.1). En proyectos más viejos verás `compileSdk = 36` a secas.
-- Ojo con `minSdk = 35`: solo instala en **Android 15 o superior**. Si tu móvil es más antiguo, bájalo (con 26 funciona todo lo de clase).
+- `compileSdk { version = release(37) { minorApiLevel = 1 } }` es la **sintaxis nueva de AGP 9** (el plugin de Android, 9.2.1 en el proyecto Room). En proyectos más viejos verás `compileSdk = 36` a secas.
+- Ojo con `minSdk = 35`: solo instala en **Android 15 o superior**. Si tu móvil es más antiguo, bájalo: con 26 se puede instalar en casi cualquier móvil. La excepción es lo de la [cámara](/docs/2-dam/kotlin/multimedia/tomar-foto): `context.mainExecutor` (30/11) pide la API 28 y, por debajo de la 29, guardar la foto necesita además el permiso `WRITE_EXTERNAL_STORAGE`.
 
 ## Versiones de clase
 
-| Librería o herramienta | Versión | Clase |
-| --- | --- | --- |
-| Compose BOM | 2026.02.01 | 13/11 |
-| AGP (`com.android.application`) | 9.2.1 | 13/11 |
-| Kotlin (plugin compose) | <Dudoso nota="Se lee 2.2.10 y también 2.3.10.">2.2.10 o 2.3.10</Dudoso> | 13/11 |
-| KSP | 2.3.12 | 13/11 |
-| `activity-compose` | 1.13.0 | 09/10, 13/11 |
-| `core-ktx` | <Dudoso nota="1.19.1 el 09/10 y 1.19.0 el 13/11.">1.19.1 / 1.19.0</Dudoso> | 09/10, 13/11 |
-| `lifecycle-runtime-ktx` | <Dudoso nota="2.11.0 el 09/10 (lectura parcial) y 2.10.0 el 13/11.">2.11.0 / 2.10.0</Dudoso> | 09/10, 13/11 |
-| `lifecycle-viewmodel-ktx` | 2.11.0 | 13/11 |
-| `lifecycle-runtime-compose` (`collectAsStateWithLifecycle`) | no se ve | 16/10 |
-| Coil (`AsyncImage`) | no se ve | 09/11 |
-| SDK: compile / min / target | 37 (37.1) / 35 / 37 | 13/11 |
+Cada proyecto de clase lleva las suyas: que no coincidan no es una contradicción. La flecha indica que se actualizó dentro de ToDoOfflineFirst.
 
-Los emuladores de clase fueron un Pixel 8a con API 37.2, un Pixel 7a con API 37.1 y un Pixel 10. Las versiones de Hilt, Room, Retrofit, Navigation y DataStore están en sus bloques.
+| Librería o herramienta | ToDoApp (09/10) | Room (13/11) | ToDoOfflineFirst (16/11 a 27/11) |
+| --- | --- | --- | --- |
+| AGP (`com.android.application`) | 9.4.1 | 9.2.1 | 9.5.1 → 9.5.2 |
+| Kotlin (plugin compose) | 2.2.10 | <Dudoso nota="Se lee 2.2.10 y también 2.3.10.">2.2.10 o 2.3.10</Dudoso> | 2.4.21 |
+| KSP | 2.3.12 | 2.3.12 | 2.3.12 |
+| Compose BOM | no se ve | 2026.02.01 | 2026.09.00 → 2026.11.01 |
+| `androidx.compose.runtime:runtime` | no se ve | no se ve | 1.12.1 → 1.13.0 |
+| `activity-compose` | 1.13.0 | 1.13.0 | 1.13.0 |
+| `core-ktx` | 1.19.1 | <Dudoso nota="Lectura poco clara.">1.19.0</Dudoso> | 1.19.1 |
+| `lifecycle-runtime-ktx` | <Dudoso nota="Lectura parcial.">2.11.0</Dudoso> | <Dudoso nota="Lectura poco clara.">2.10.0</Dudoso> | 2.11.0 |
+| `lifecycle-viewmodel-ktx` | no se ve | 2.11.0 | no se ve |
+| `lifecycle-runtime-compose` (`collectAsStateWithLifecycle`) | no se ve | no se ve | 2.11.0 → 2.11.1 |
+| SDK: compile / min / target | 37 / 35 / 37 | 37 (37.1) / 35 / 37 | 37 / 35 / 37 |
+
+En la PokeApp2627, **Coil** (`AsyncImage`) es 3.6.3: `io.coil-kt.coil3:coil-compose` y `coil-network-okhttp` (16/11). ToDoOfflineFirst añade el 27/11 CameraX 1.7.0, Accompanist Permissions 0.37.3 (ver [Permisos y cámara](/docs/2-dam/kotlin/multimedia)) y `androidx.compose.ui:ui-text-google-fonts` 1.13.0.
+
+Los emuladores de clase fueron un Pixel 8a con API 37.2, un Pixel 10 (API 37.0 el 30/11) y un Pixel 7a con API 31. El "Google Pixel 7a" con API 37.1 (Android 17) es un móvil real conectado, que se ve en **Running Devices** (comprobado el 27/11; no se sabe si el del 13/11 y el 18/11 es el mismo). Las versiones de Hilt, Room, Retrofit, Navigation y DataStore están en sus bloques.
 
 <Callout type="info" title="El código que no es de clase">
   El código de estos apuntes marcado como "no dado en clase" está pensado para estas mismas versiones de librerías (y Kotlin 2.4). No cambies las versiones del proyecto para copiarlo.
@@ -336,11 +380,17 @@ Los que llevan "Salió en clase" pasaron en directo.
   <Accordion title="Syntax error: Expecting qualified name (Salió en clase)">
     El 13/11 salió en `PokemonDAO.kt:5:7` por un `import` a medio escribir. Truco del profesor para encontrar errores: leer el **primer** error del panel **Build Output** (dice archivo, línea y mensaje) y, si no está claro, comentar líneas con `//` hasta que compile.
   </Accordion>
+  <Accordion title="Duplicate class found (Salió en clase)">
+    Falla la tarea `checkDebugDuplicateClasses`: **la misma clase llega por dos dependencias**. El 27/11, `viewfinder-compose-1.7.0` y `viewfinder-core-1.7.0` (llegan con el resto de CameraX 1.7.0) chocaban con `camera-viewfinder-compose:1.0.0-alpha02` y `camera-viewfinder-core:1.4.0-alpha07`. El mensaje dice qué dos librerías son. Se quita la que sobra: en clase se comentó la que se había añadido a mano, `androidx.camera:camera-viewfinder-compose:1.0.0-alpha02`.
+  </Accordion>
+  <Accordion title="Error running 'app'. No target device found (Salió en clase)">
+    No es un error de Gradle: en el selector de dispositivos hay elegido uno que no está encendido o conectado. El 27/11 estaba elegido el emulador Pixel 7a API 31 en vez del móvil real. Elige el bueno y vuelve a ejecutar.
+  </Accordion>
   <Accordion title="KSP falla al sincronizar el proyecto">
     Usa la versión de KSP de clase (2.3.12). Las versiones antiguas, del tipo `2.0.21-1.0.28`, solo funcionan con una versión concreta de Kotlin.
   </Accordion>
   <Accordion title="INSTALL_FAILED_OLDER_SDK en tu móvil (Salió en clase el minSdk 35)">
-    En clase se puso `minSdk 35`, que solo instala en Android 15 o superior. Bájalo (26 vale para todo lo de clase).
+    En clase se puso `minSdk 35`, que solo instala en Android 15 o superior. Bájalo (por ejemplo, a 26). Si usas la cámara como el 30/11, ponlo en 29 o más.
   </Accordion>
   <Accordion title="Unresolved reference: collectAsStateWithLifecycle">
     Falta la dependencia `lifecycle-runtime-compose`.
@@ -355,7 +405,7 @@ Los que llevan "Salió en clase" pasaron en directo.
 
 ## El IDE: atajos, compilación y depuración
 
-<DeClase fecha="09/10, 16/10, 23/10, 18/11" />
+<DeClase fecha="09/10, 16/10, 23/10, 16/11, 18/11, 23/11, 27/11, 30/11" />
 
 **Atajos que salieron en clase:**
 
@@ -385,7 +435,10 @@ BUILD SUCCESSFUL in 6s`}
 - **Step Into (F7)** para entrar en una función y **Resume** para seguir hasta el siguiente breakpoint.
 - **Recomposition State**: en un composable, enseña por qué se ha vuelto a ejecutar y si sus argumentos han cambiado (algunos salen como *Uncertain*).
 
-**Logcat** es la ventana con los mensajes y errores de la app que se está ejecutando. El 18/11 se filtró con **`package:mine`** para ver solo los de nuestra app. Cuando la app se cae, la excepción completa sale aquí.
+**Logcat** es la ventana con los mensajes y errores de la app que se está ejecutando. El 18/11 se filtró con **`package:mine`** para ver solo los de nuestra app. Cuando la app se cae, la excepción completa sale aquí. Dos cosas más que salieron en clase:
+
+- **Filtrar por etiqueta.** El primer argumento de `Log.d("TAG", "Imagen guardada ")` es la etiqueta. El 30/11 se filtró por ella para ver solo ese mensaje.
+- **Mirar el dispositivo y la hora.** Logcat guarda mensajes de ejecuciones anteriores: el 16/11 y el 18/11 salió un error de Room que era de días antes.
 
 ## Practica
 
@@ -406,7 +459,7 @@ dependencies {
 }`}
 />
 
-<Quiz titulo="Test: el proyecto y Gradle" descripcion="7 preguntas">
+<Quiz titulo="Test: el proyecto y Gradle" descripcion="9 preguntas">
   <Pregunta enunciado="¿Dónde empieza la interfaz de Compose en una app?" explicacion="Todo lo que va dentro de `setContent { }` en la Activity es Compose.">
     <Opcion>En `AndroidManifest.xml`</Opcion>
     <Opcion correcta>Dentro de `setContent { }` en `onCreate` de la Activity</Opcion>
@@ -438,6 +491,13 @@ dependencies {
     <Opcion>Compila, pero la app se cae al abrirla.</Opcion>
     <Opcion>Android Studio la añade automáticamente al catálogo.</Opcion>
   </Pregunta>
+  <Pregunta enunciado="Al compilar sale `Duplicate class found`. ¿Qué significa?" explicacion="La misma clase llega por dos dependencias. Se quita la que sobra, como el 27/11 con `camera-viewfinder-compose`.">
+    <Opcion>Que hay dos archivos `.kt` abiertos con el mismo nombre.</Opcion>
+    <Opcion correcta>Que la misma clase llega por dos dependencias y hay que quitar la que sobra.</Opcion>
+    <Opcion>Que falta aplicar el plugin de KSP.</Opcion>
+    <Opcion>Que hay que subir el `compileSdk`.</Opcion>
+  </Pregunta>
+  <Pregunta tipo="vf" enunciado="En `app/build.gradle.kts`, un plugin que se quiere usar se escribe con `apply false`." respuesta={false} explicacion="`apply false` va en el proyecto, donde solo se declara. En `:app` se aplica, sin `apply false`." />
   <Pregunta tipo="texto" enunciado="¿Qué filtro de Logcat se usó en clase para ver solo los mensajes de nuestra app?" respuesta={["package:mine", "package: mine"]} explicacion="`package:mine` deja solo los mensajes de la app que estás ejecutando." />
 </Quiz>
 
@@ -448,6 +508,7 @@ dependencies {
   <Tarjeta frente="`implementation` frente a `ksp`">`implementation` mete la librería en la app; `ksp` añade un procesador que genera código al compilar.</Tarjeta>
   <Tarjeta frente="¿Qué es el BOM de Compose?">Una dependencia (`platform(...)`) que fija la versión de todas las librerías de Compose. Por eso van sin versión.</Tarjeta>
   <Tarjeta frente="`compileSdk`, `targetSdk`, `minSdk`">Con qué API compilas; para cuál está pensada la app; la más antigua en la que se instala.</Tarjeta>
+  <Tarjeta frente="`Duplicate class found`">La misma clase llega por dos dependencias. Se quita la que sobra.</Tarjeta>
   <Tarjeta frente="Cómo buscar un error de compilación">Leer el primer error de Build Output (archivo, línea, mensaje) y comentar líneas hasta que compile.</Tarjeta>
 </Flashcards>
 

@@ -4,7 +4,7 @@ description: Lo que piden los requisitos de la app Android (PMDMO y PSPRO) y no 
 icon: Smartphone
 ---
 
-Este bloque es para **hacer la app Android del proyecto**. Los requisitos piden cosas que en clase no salieron (intents implícitos, relaciones en Room, `POST` con Retrofit…) o que se quedaron a medias en las capturas (el módulo de DataStore, leer de Room con `Flow`, volver atrás después de guardar). Aquí tienes cómo hacerlas, apoyándote en lo que sí se dio.
+Este bloque es para **hacer la app Android del proyecto**. Los requisitos piden cosas que en clase no salieron (intents implícitos, relaciones en Room, `PUT` y `DELETE` con Retrofit, la barra inferior…) o que se quedaron a medias en las capturas (cómo llega el modo oscuro al tema, desde dónde se refrescan los datos, llamar a tu propia API). Aquí tienes cómo hacerlas, apoyándote en lo que sí se dio.
 
 <NoDadoEnClase>
   Casi todo lo de este bloque **no se ha dado en clase**: es la forma más estándar de hacer lo que piden los requisitos. Cada página separa lo que se vio en clase (con la fecha) de lo que no. Si en la defensa te preguntan, di que lo has buscado tú.
@@ -24,10 +24,10 @@ Todos los ejemplos usan la misma app: una **tienda con categorías y productos**
   <Card icon="ListChecks" title="Requisitos de la app" href="/docs/2-dam/kotlin/para-el-proyecto/requisitos" description="Qué piden, qué se dio y qué falta, con enlaces." />
   <Card icon="Database" title="Room con relaciones (1 a N)" href="/docs/2-dam/kotlin/para-el-proyecto/room-relaciones" description="ForeignKey, índice, @Relation de Room 3 y @Upsert." />
   <Card icon="RefreshCw" title="Room como fuente de verdad" href="/docs/2-dam/kotlin/para-el-proyecto/offline-first" description="Leer de Room con Flow y refrescar desde la API." />
-  <Card icon="Settings" title="DataStore" href="/docs/2-dam/kotlin/para-el-proyecto/datastore" description="El módulo, el modo oscuro en el tema y el token." />
+  <Card icon="Settings" title="DataStore" href="/docs/2-dam/kotlin/para-el-proyecto/datastore" description="El módulo de clase, el modo oscuro en el tema y el token." />
   <Card icon="Network" title="Conectar con tu API" href="/docs/2-dam/kotlin/para-el-proyecto/conectar-con-tu-api" description="10.0.2.2, http en desarrollo y el interceptor del token." />
   <Card icon="Send" title="POST, PUT y DELETE con Retrofit" href="/docs/2-dam/kotlin/para-el-proyecto/crud-con-retrofit" description="El CRUD completo contra tu API." />
-  <Card icon="Navigation" title="Navegación del proyecto" href="/docs/2-dam/kotlin/para-el-proyecto/navegacion-del-proyecto" description="Barra inferior, login sin volver atrás y volver tras guardar." />
+  <Card icon="Navigation" title="Navegación del proyecto" href="/docs/2-dam/kotlin/para-el-proyecto/navegacion-del-proyecto" description="Grafos y popUpTo de clase, barra inferior y volver tras guardar." />
   <Card icon="Share2" title="Intent implícito y localización" href="/docs/2-dam/kotlin/para-el-proyecto/intent-y-localizacion" description="Abrir otras apps y tener la app en inglés y español." />
   <Card icon="TriangleExclamationPoint" title="Prácticas raras de clase" href="/docs/2-dam/kotlin/para-el-proyecto/practicas-raras" description="Lo que se hizo así en directo y cómo se hace bien." />
   <Card icon="Package" title="Dependencias de Gradle" href="/docs/2-dam/kotlin/para-el-proyecto/dependencias-gradle" description="Lo que hay que añadir y por qué cada versión." />
@@ -36,7 +36,7 @@ Todos los ejemplos usan la misma app: una **tienda con categorías y productos**
 
 ## Qué clases necesitas tener vistas
 
-Este bloque se apoya en las clases de Android del 07/10 al 18/11. Lo que se usa de cada una:
+Este bloque se apoya en las clases de Android del 07/10 al 27/11. Lo que se usa de cada una:
 
 | Clase | Proyecto | Lo que se usa aquí |
 | --- | --- | --- |
@@ -46,8 +46,13 @@ Este bloque se apoya en las clases de Android del 07/10 al 18/11. Lo que se usa 
 | 26/10 | PokeApp2627 | Retrofit con Gson, `Response<T>`, `NetworkModule` y el permiso `INTERNET` |
 | 09/11 | PokeApp2627 | `Flow`, `stateIn` y el repositorio *offline first* en memoria |
 | 13/11 | Room | Room 3 con KSP y Hilt, y el catálogo `libs.versions.toml` |
-| 16/11 | PokeApp2627 | La app leyendo de Room (un fragmento de 3 minutos) |
-| 18/11 | ToDoOfflineFirst | DataStore, la pantalla de ajustes, grafos anidados y `popBackStack()` |
+| 16/11 | ToDoOfflineFirst y PokeApp2627 | Room con `Flow`, `@Query` con parámetro, `@Delete`, mapeos `toModel` y `toEntity`, y `@Singleton` en la base de datos |
+| 18/11 | ToDoOfflineFirst | DataStore con su módulo, la pantalla de ajustes, grafos anidados y `popBackStack()` |
+| 23/11 | ToDoOfflineFirst | Login (falso, con Firebase y con una API), `@POST` con `@Body`, `popUpTo` y parte del modo oscuro en `MainActivity` |
+| 25/11 | ToDoOfflineFirst | Interceptor de OkHttp con el token, ciclo de Hilt con `dagger.Lazy` y `@Query` de Retrofit |
+| 27/11 | ToDoOfflineFirst | Navegación troceada y volver atrás después de guardar |
+
+El 27/11 también hubo [permisos y cámara](/docs/2-dam/kotlin/multimedia), y el 30/11 se terminó de hacer la foto. Los requisitos no los piden, así que aquí no se usan.
 
 Los apuntes de esas clases están en el resto del módulo de [Kotlin](/docs/2-dam/kotlin). La API a la que llama la app es la del backend en Node, en [Infraestructuras de Servicios y APIs](/docs/2-dam/apis).
 
@@ -72,7 +77,7 @@ Los apuntes de esas clases están en el resto del módulo de [Kotlin](/docs/2-da
 
 #### Remata la app
 
-  Navegación con barra inferior y login, localización e intent implícito. Son más cortos y casi independientes.
+  Navegación con barra inferior, localización e intent implícito. Son más cortos y casi independientes.
 
   </Step>
   <Step>

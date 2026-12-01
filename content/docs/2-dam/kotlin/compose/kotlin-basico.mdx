@@ -4,7 +4,7 @@ description: "Variables con val y var, tipos, plantillas de texto, funciones con
 icon: Code
 ---
 
-En clase no hubo un tema de "aprender Kotlin": el lenguaje se fue viendo sobre la marcha mientras se hacían la TipCalculator, la ToDoApp y la PokeApp. Esta página junta todo lo que salió, explicado para quien ya sabe Java. La parte de clases, lambdas y funciones de extensión sigue en [Kotlin desde Java: clases y funciones](/docs/2-dam/kotlin/compose/kotlin-clases-y-funciones).
+En clase no hubo un tema de "aprender Kotlin": el lenguaje se fue viendo sobre la marcha mientras se hacían la TipCalculator, la ToDoApp, la PokeApp y ToDoOfflineFirst. Esta página junta todo lo que salió, explicado para quien ya sabe Java. La parte de clases, lambdas y funciones de extensión sigue en [Kotlin desde Java: clases y funciones](/docs/2-dam/kotlin/compose/kotlin-clases-y-funciones).
 
 <Callout type="idea" title="Lo que vas a aprender">
   - Declarar variables con `val` y `var`, y por qué casi siempre se usa `val`.
@@ -59,6 +59,13 @@ fun main() {
 | `a.equals(b)` | `a == b` | En Kotlin `==` llama a `equals`. Para comparar referencias se usa `===`. |
 | `"Hola " + n` | `"Hola $n"` | Plantillas de texto. |
 
+### Kotlin dentro de un `.java`
+
+El código de Kotlin tiene que ir en un archivo **`.kt`**. Si el archivo acaba en `.java`, Android Studio lo analiza como Java y **todo son errores aunque el código esté bien**: por ejemplo, `sealed` y `data` se toman por nombres de tipo y sale *No se puede resolver el símbolo 'sealed'*. Corregir palabras sueltas no arregla nada.
+
+- **Cómo reconocerlo**: mira la extensión en la pestaña. Que la carpeta se llame `src/main/java` es normal; ahí van también los `.kt`.
+- **Cómo evitarlo**: al crearlo, **New → Kotlin Class/File**. Si ya lo tienes, crea el `.kt` y pega dentro el código.
+
 ## `val` y `var`
 
 <DeClase fecha="07/10, 09/11" proyecto="TipCalculator y PokeApp2627" />
@@ -108,7 +115,7 @@ val espera = 5_000L         // Long: la L al final
 
 - **`5_000L`**: el guion bajo solo sirve para leer mejor los números largos (`5_000L` es `5000L`). La `L` lo hace `Long`. En clase se usaba para los milisegundos: `delay(5_000L)` y `WhileSubscribed(5_000L)`.
 - **`0.0f` / `0.0F`**: un `Float`. En la TipCalculator, el valor del `Slider` y la propina eran `Float` (`tipAmount: Float = 0.0F`).
-- Kotlin **no convierte números solo**: no puedes pasar un `Int` donde se espera un `Long` sin `.toLong()`.
+- Kotlin **no convierte números solo**: no puedes pasar un `Int` donde se espera un `Long` sin `.toLong()`. El 16/11 dio error de tipos en la PokeApp, porque la entidad de Room tiene el id `Long` y el modelo lo tiene `Int`. Se arregló con `toLong()` y `toInt()`.
 
 ### Constantes
 
@@ -145,7 +152,7 @@ fun sumar(a: Int, b: Int): Int {
     return a + b
 }
 
-// Si el cuerpo es una sola expresión, se puede escribir con =
+// Si el cuerpo es una sola expresión, se puede escribir con = (16/11 y 18/11)
 fun sumar2(a: Int, b: Int): Int = a + b
 
 // Sin valor de retorno: devuelve Unit y no hace falta escribirlo
@@ -218,7 +225,7 @@ val totalWithTip = when (tipValue) {
 
 ## Null safety
 
-<DeClase fecha="09/10, 26/10, 18/11" proyecto="ToDoApp, PokeApp2627 y ToDoOfflineFirst" />
+<DeClase fecha="09/10, 26/10, 18/11, 23/11" proyecto="ToDoApp, PokeApp2627 y ToDoOfflineFirst" />
 
 El famoso `NullPointerException` de Java casi desaparece en Kotlin porque **el tipo dice si algo puede ser `null`**:
 
@@ -259,7 +266,7 @@ override val darkMode: Flow<Boolean>
     get() = dataStore.data.map { preferences -> preferences[uiMode] ?: false }
 ```
 
-`a ?: b` vale `a` si no es `null`, y `b` si lo es. Sirve para dar un valor por defecto. En el ejemplo del 18/11, si todavía no se ha guardado la preferencia, el modo oscuro vale `false`.
+`a ?: b` vale `a` si no es `null`, y `b` si lo es. Sirve para dar un valor por defecto. En el ejemplo del 18/11, si todavía no se ha guardado la preferencia, el modo oscuro vale `false`. Sin el `?: false` no compila: `preferences[uiMode]` es `Boolean?` y el tipo pedido es `Flow<Boolean>` (salió en clase).
 
   </Tab>
   <Tab value="!! (forzar)">
@@ -277,6 +284,59 @@ pokemons.add(pokemon!!)
 <Callout type="warn" title="Evita !!">
   Si te ves escribiendo `!!`, casi siempre hay una forma mejor: `?.let`, `?:` o comprobar antes con `if (x != null)`. Dentro de ese `if`, Kotlin ya trata `x` como no nulable (es un *smart cast*, lo verás en la página siguiente).
 </Callout>
+
+### La app que se caía por `message!!`
+
+<DeClase fecha="23/11" proyecto="ToDoOfflineFirst" rama="login" />
+
+La propiedad `message` de una excepción es `String?`: puede ser `null` si la excepción se creó sin mensaje. El 23/11, el login se cerraba nada más abrirse con un `NullPointerException`:
+
+<Comparar titulo="El mensaje de error del login">
+  <Lado tipo="evitar" titulo="La versión que se caía">
+
+```kotlin
+else {
+    val message = result.exceptionOrNull()!!.message
+    _uiState.value = LoginUiState.Error(message!!)
+}
+```
+
+El valor inicial era un fallo con `UserIsNotLoggedInException()`, que no lleva mensaje: `message` es `null` y `message!!` tira la app.
+
+  </Lado>
+  <Lado titulo="Cómo se arregló en clase">
+
+```kotlin
+else {
+    if (result.exceptionOrNull()!! is CredentialsNotValidException)
+        _uiState.value = LoginUiState.Error("Errrorrrr!!!")
+    else
+        _uiState.value = LoginUiState.Initial
+}
+```
+
+Se mira el **tipo** de la excepción. Se quedó un texto fijo en lugar de un mensaje de verdad <Dudoso nota="El número de erres no se puede contar con seguridad." />.
+
+  </Lado>
+  <Lado tipo="bien" titulo="Con elvis">
+
+```kotlin
+else {
+    val error = result.exceptionOrNull()
+    _uiState.value =
+        if (error is CredentialsNotValidException)
+            LoginUiState.Error(error.message ?: "No se ha podido entrar")
+        else
+            LoginUiState.Initial
+}
+```
+
+Sin `!!`: si no hay mensaje, se enseña uno por defecto.
+
+  </Lado>
+</Comparar>
+
+Qué es `Result` está en la [página siguiente](/docs/2-dam/kotlin/compose/kotlin-clases-y-funciones#kotlinresult), y el login completo, en [Login y sesión](/docs/2-dam/kotlin/arquitectura/login-y-sesion).
 
 ## `TODO()`
 
@@ -353,7 +413,7 @@ fun TaskDetailScreen(
 val darkMode = preferences[uiMode] [[?:]] false`}
 />
 
-<Quiz titulo="Test: Kotlin básico" descripcion="7 preguntas">
+<Quiz titulo="Test: Kotlin básico" descripcion="9 preguntas">
   <Pregunta enunciado='¿Qué equivale a `final String nombre = "Ana";` de Java?' explicacion="`val` no se puede reasignar, como `final`. El tipo `String` se deduce del valor.">
     <Opcion correcta>`val nombre = "Ana"`</Opcion>
     <Opcion>`var nombre = "Ana"`</Opcion>
@@ -380,6 +440,13 @@ val darkMode = preferences[uiMode] [[?:]] false`}
     <Opcion correcta>`crear("Examen", urgente = true)`</Opcion>
     <Opcion>`crear(descripcion = "Sin título")`</Opcion>
   </Pregunta>
+  <Pregunta enunciado="¿Por qué se caía la app el 23/11 con `LoginUiState.Error(message!!)`?" explicacion="`UserIsNotLoggedInException` se crea sin mensaje, así que `message` es `null` y `!!` lanza `NullPointerException`.">
+    <Opcion>Porque `Error` es un `object`.</Opcion>
+    <Opcion correcta>Porque la excepción no llevaba mensaje y `message` era `null`.</Opcion>
+    <Opcion>Porque `message` es un `Int`.</Opcion>
+    <Opcion>Porque no había conexión.</Opcion>
+  </Pregunta>
+  <Pregunta tipo="vf" enunciado="Un archivo con código Kotlin correcto compila aunque el archivo se llame `Tarea.java`." respuesta={false} explicacion="Se analiza como Java y casi todo sale en rojo. Tiene que ser `.kt`." />
   <Pregunta tipo="vf" enunciado="`TODO()` compila en cualquier rama porque devuelve `Nothing`, pero si se ejecuta lanza `NotImplementedError`." respuesta={true} explicacion="`Nothing` es subtipo de todos los tipos, así que encaja en cualquier sitio. Al ejecutarse lanza la excepción." />
 </Quiz>
 
@@ -390,6 +457,7 @@ val darkMode = preferences[uiMode] [[?:]] false`}
   <Tarjeta frente="¿Qué significa `Int?`?">Un `Int` que puede ser `null`. Sin `?`, el compilador no deja asignarle `null`.</Tarjeta>
   <Tarjeta frente="`x?.let { ... }`">Ejecuta el bloque solo si `x` no es `null`. Dentro, el valor se llama `it`.</Tarjeta>
   <Tarjeta frente="Operador elvis `?:`">`a ?: b` vale `a` si no es `null`, y `b` si lo es. Sirve para dar un valor por defecto.</Tarjeta>
+  <Tarjeta frente="¿De qué tipo es `message` en una excepción?">`String?`: es `null` si se creó sin mensaje. Mejor `message ?: "..."` que `message!!`.</Tarjeta>
   <Tarjeta frente="`listOf` frente a `mutableListOf`">`listOf` crea una lista de solo lectura; `mutableListOf`, una que admite `add`, `remove`, `clear`...</Tarjeta>
   <Tarjeta frente="¿Qué devuelve `TODO()`?">`Nothing`: compila en cualquier sitio, pero al ejecutarse lanza `NotImplementedError`.</Tarjeta>
 </Flashcards>

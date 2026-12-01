@@ -1,18 +1,19 @@
 ---
 title: "Offline-first: el repositorio con fuente remota y local"
-description: "Cómo se convirtió la PokeApp2627 en offline-first: fuente local en memoria, repositorio con dos DataSource y refresh(), la pantalla de detalle con observePokemon y la versión con Room del 16/11."
+description: "Cómo se convirtió la PokeApp2627 en offline-first: fuente local en memoria, repositorio con dos DataSource y refresh(), la pantalla de detalle con observePokemon y el paso a Room del 16/11, con el cierre de la app en el segundo arranque."
 icon: RefreshCw
 ---
 
-Una app **offline-first** enseña siempre lo que tiene guardado en el móvil y lo actualiza desde la red cuando puede. Si no hay internet, sigue funcionando con lo último que guardó. El 09/11 la PokeApp2627 empezó a funcionar así, primero con una fuente local en memoria, y el 16/11 se vio ya leyendo de Room.
+Una app **offline-first** enseña siempre lo que tiene guardado en el móvil y lo actualiza desde la red cuando puede. Si no hay internet, sigue funcionando con lo último que guardó. El 09/11 la PokeApp2627 empezó a funcionar así, primero con una fuente local en memoria, y el 16/11 se cambió esa fuente por una con Room.
 
-<DeClase fecha="09/11, 16/11" proyecto="PokeApp2627" nota="el 16/11 es un fragmento de 3 minutos" />
+<DeClase fecha="09/11, 16/11" proyecto="PokeApp2627" rama="offlinefirst" nota="la rama se lee el 16/11" />
 
 <Callout type="idea" title="Lo que vas a aprender">
   - Qué es la fuente única de verdad y por qué la pantalla lee siempre de la fuente local.
   - Añadir una fuente local (`PokemonLocalDataSource`) junto a la remota y conectarlas con Hilt.
   - Escribir `refresh()`, que copia de la API a la fuente local.
-  - Qué se vio de la PokeApp con Room y qué se quedó sin ver.
+  - Cambiar la fuente en memoria por una con Room tocando un solo `@Binds`.
+  - Por qué la app se cayó en el segundo arranque y qué se quedó sin resolver.
 </Callout>
 
 ## La idea: una sola fuente de verdad
@@ -44,6 +45,7 @@ Con **Refactor > Rename** (y su *Refactoring Preview*), la interfaz `PokemonData
 ```kotlin title="data/local/PokemonLocalDataSource.kt"
 interface PokemonLocalDataSource {
     val pokemons: Flow<List<Pokemon>>
+    fun observePokemon(id: Int): Flow<Pokemon?>
     suspend fun save(pokemons: List<Pokemon>)
 }
 ```
@@ -56,12 +58,23 @@ class PokemonInMemoryDataSource @Inject constructor() : PokemonLocalDataSource {
         emit(_pokemons)
     }
 
+    override fun observePokemon(id:Int): Flow<Pokemon?> {
+        val pokemon = _pokemons.firstOrNull { it.id == id }
+        return flow {emit(pokemon)}
+    }
+
     override suspend fun save(pokemons: List<Pokemon>) {
         _pokemons.clear()
         _pokemons.addAll(pokemons)
     }
 }
 ```
+
+`observePokemon(id)` se añadió después que el resto: su implementación en memoria se ve el 16/11. `firstOrNull` devuelve el primero que cumple la condición o `null`.
+
+<NoSeVio titulo="La declaración de observePokemon en la interfaz">
+  La línea `fun observePokemon(id: Int): Flow<Pokemon?>` de `PokemonLocalDataSource` no sale en ninguna captura. Está puesta porque la exige el `override` de las dos implementaciones. En `PokemonRepository` se ve el 09/11 a medio escribir, con unas llaves vacías que no compilan (las llaves le dan un cuerpo vacío, que no devuelve el `Flow`); la línea corregida no se ve.
+</NoSeVio>
 
 Por el camino salieron varios errores que enseñan bien `val`, `var`, `List` y `MutableList`:
 
@@ -125,7 +138,7 @@ Aquí `@Singleton` importa de verdad: la fuente en memoria guarda la lista en un
     `pokemons` ya no sale de la API, sino de `_localDataSource`. Es la fuente de verdad.
   </Paso>
   <Paso lineas="7" titulo="Un pokémon concreto">
-    `observePokemon(id)` da un `Flow` con un solo pokémon, para la pantalla de detalle. No se ve dónde se declara (ver abajo).
+    `observePokemon(id)` da un `Flow` con un solo pokémon, para la pantalla de detalle. También sale de la fuente local.
   </Paso>
   <Paso lineas="9-13" titulo="La carga inicial">
     `init` no es `suspend`, así que no puede llamar a `refresh()` directamente. Se usa `runBlocking`, que funciona pero bloquea el hilo hasta que responde la API.
@@ -143,9 +156,6 @@ Aquí `@Singleton` importa de verdad: la fuente en memoria guarda la lista en un
 
 Al depurar se pusieron *breakpoints* en `emit` y en `save`: en **Threads & Variables** se ve `pokemons` (un `ArrayList` de 20) y en la pila `save` ← `refresh` ← `invokeSuspend`, con `SafeCollector` y `AbstractFlow.collect` del `Flow`.
 
-<NoSeVio titulo="observePokemon(id)">
-  `observePokemon(id)` aparece en el repositorio y en el ViewModel de detalle, pero no hay ninguna captura donde se añada a `PokemonLocalDataSource`, a `PokemonInMemoryDataSource` ni a la interfaz `PokemonRepository`. Tal como se ve, el fragmento no compila: falta código que no salió.
-</NoSeVio>
 
 ## La pantalla de detalle
 
@@ -175,96 +185,308 @@ class PokemonDetailViewModel @Inject constructor(
 - `@HiltViewModel` no se ve en las capturas <Dudoso nota="Se ha puesto porque es obligatorio: el 18/11 el propio profesor enseña que sin él la app se cae." />.
 - `savedStateHandle.toRoute<Routes.Detail>()` reconstruye la ruta tipada con la que se navegó y de ella sale el `id`. Hilt rellena el `SavedStateHandle` solo. La navegación está en [Navegación con rutas tipadas](/docs/2-dam/kotlin/arquitectura/navegacion).
 - Aquí el `map` usa un `if`/`else` como expresión y una lambda con el parámetro con nombre (`pokemon ->`) en vez de `it`. Primero se escribió con genéricos explícitos, `map<Pokemon?, PokemonDetailScreenState>`, y al final se quitaron: Kotlin deduce el tipo común de las dos ramas.
-- Al principio el ViewModel tenía además un `init` con `_state.value = ...`, pero `_state` estaba comentado y daba error. No se ve si al final se borró.
+- Al principio el ViewModel tenía además un `init` con `_state.value = ...`, pero `_state` estaba comentado y daba error. El `init` se borró.
 
 ## Paso 5: la fuente local con Room
 
-<DeClase fecha="16/11" proyecto="PokeApp2627" nota="un fragmento de 3 minutos" />
+<DeClase fecha="16/11" proyecto="PokeApp2627" rama="offlinefirst" nota="escrito en directo" />
 
-El 16/11 la fuente local ya es **Room**. El fragmento es muy corto y casi todo el rato se ve el mismo archivo, `PokemonRepositoryImpl.kt`, pero el árbol del proyecto enseña cómo queda:
+Se parte del repositorio del 09/11 con la fuente en memoria y se escribe otra implementación de la misma interfaz, esta vez con Room. Así queda el proyecto:
 
 <Files>
-  <Folder name="features/pokemon/data" defaultOpen>
-    <Folder name="local" defaultOpen>
-      <File name="PokemonEntity.kt" />
-      <File name="PokemonDao" />
-      <File name="PokemonInMemoryDataSource" />
-      <File name="PokemonLocalDataSource" />
-      <File name="PokemonLocalDBDatasource" />
+  <Folder name="com.alanturing.pokeapp2627" defaultOpen>
+    <Folder name="core" defaultOpen>
+      <Folder name="data" defaultOpen>
+        <File name="PokemonDatabase.kt" />
+      </Folder>
+      <Folder name="di" defaultOpen>
+        <File name="AppModule.kt" />
+        <File name="DatabaseModule.kt" />
+      </Folder>
     </Folder>
-    <Folder name="remote" defaultOpen>
-      <File name="PokeApi" />
-      <File name="PokemonApiModels.kt" />
-      <File name="PokemonRemoteDataSource" />
-      <File name="PokemonRemoteDataSourceImpl" />
-    </Folder>
-    <Folder name="repository" defaultOpen>
-      <File name="PokemonRepository" />
-      <File name="PokemonRepositoryImpl" />
+    <Folder name="features/pokemon/data" defaultOpen>
+      <Folder name="local" defaultOpen>
+        <Folder name="model" defaultOpen>
+          <File name="PokemonEntity.kt" />
+        </Folder>
+        <File name="PokemonDao.kt" />
+        <File name="PokemonInMemoryDataSource.kt" />
+        <File name="PokemonLocalDataSource.kt" />
+        <File name="PokemonLocalDBDatasource.kt" />
+      </Folder>
+      <Folder name="remote">
+        <File name="PokeApi.kt" />
+        <File name="PokemonApiModels.kt" />
+        <File name="PokemonRemoteDataSource.kt" />
+        <File name="PokemonRemoteDataSourceImpl.kt" />
+      </Folder>
+      <Folder name="repository" defaultOpen>
+        <File name="PokemonRepository.kt" />
+        <File name="PokemonRepositoryImpl.kt" />
+      </Folder>
     </Folder>
   </Folder>
 </Files>
 
-- La fuente local tiene ahora **dos implementaciones** de la misma interfaz: `PokemonInMemoryDataSource` y `PokemonLocalDBDatasource` (con Room). La idea de la interfaz es que, para cambiar de una a otra, baste con cambiar el `@Binds`. El `AppModule` del 16/11 no se ve, y el repositorio sí cambió algo (ver la lista de abajo).
-- En el Database Inspector sale la base `pokemon-db` con la tabla `pokemon` llena (bulbasaur, ivysaur, venusaur…), con las columnas `id` (`INTEGER NOT NULL`), `name` (`TEXT NOT NULL`) e `imageUrl` (`TEXT`, admite `NULL`). Ver [Room 3](/docs/2-dam/kotlin/datos/room#ver-la-base-de-datos-database-inspector).
-- Ojo con los nombres: aquí son `PokemonDao`, `PokemonLocalDBDatasource` y `pokemon-db` (con guion). En el proyecto Room del 13/11 eran `PokeDao` y `pokemon_db`. Son proyectos distintos, no una contradicción.
+Ojo con los nombres: aquí son `PokemonDao`, `PokemonLocalDBDatasource` y `pokemon-db` (con guion). En el proyecto Room del 13/11 eran `PokeDao` y `pokemon_db`. Son proyectos distintos, no una contradicción.
 
-Lo que se lee del repositorio:
+### La entidad, el DAO y la base
 
-- El constructor recibe `_localDataSource` y, aunque en la primera captura no se ve, también `_remoteDataSource`, porque `refresh()` lo usa <Dudoso />.
-- `pokemons` y `observePokemon(id)` siguen saliendo de `_localDataSource`, pero el nombre de las funciones que los alimentan está cortado en las capturas <Dudoso nota="Seguramente algo como observeAll(), pero no se lee." />.
-- `refresh()` lee de la API y guarda en Room con `save(...)`. No se ve si lleva `override`.
-- El `init { runBlocking { refresh() } }` aparece **comentado**.
-- `readAllPokemon()` y `readPokemonById()` siguen leyendo directamente de la API, no de Room.
+```kotlin title="data/local/model/PokemonEntity.kt"
+@Entity(tableName = "pokemon")
+data class PokemonEntity(
+    @PrimaryKey(autoGenerate = false)
+    val id:Long,
+    val name:String,
+    val imageUrl:String?
+)
+```
 
-En el emulador, la app sale primero **en blanco** y luego enseña la lista (Bulbasaur… Kakuna). La explicación más probable es que, cuando la tabla se llena, el `Flow` de Room vuelve a emitir y la pantalla se repinta <Dudoso nota="Es una deducción del resumen de clase: el código del DAO y de PokemonLocalDBDatasource no se ve." />.
+```kotlin title="data/local/PokemonDao.kt"
+@Dao
+interface PokemonDao {
 
-El recorrido de abajo es cómo funciona eso si la fuente local con Room expone un `Flow` del DAO, que es lo que sugiere la app pero no sale en las capturas:
+    @Insert
+    suspend fun create(pokemons: List<PokemonEntity>)
+
+    @Insert
+    suspend fun create(pokemon: PokemonEntity)
+
+    @Query("SELECT * FROM pokemon")
+    fun observeAll(): Flow<List<PokemonEntity>>
+
+    @Query("SELECT * FROM pokemon WHERE id = :id")
+    fun observeOneById(id:Long):Flow<PokemonEntity>
+}
+```
+
+`PokemonDatabase`, `DatabaseModule`, los mapeos `toModel()` / `toEntity()` y los errores que salieron al escribirlos están en [Room 3](/docs/2-dam/kotlin/datos/room#room-en-las-dos-apps-del-1611). Más tarde el primer `@Insert` se ve como <Dudoso nota="Los paréntesis están vacíos. En las capturas siguientes el DAO no se ve: no se sabe si acabó con onConflict.">`@Insert()`</Dudoso>.
+
+### La fuente local con Room
+
+<Recorrido
+  titulo="data/local/PokemonLocalDBDatasource.kt"
+  lenguaje="kotlin"
+  codigo={`class PokemonLocalDBDatasource @Inject constructor(
+    private val dao: PokemonDao,
+): PokemonLocalDataSource {
+    override val pokemons: Flow<List<Pokemon>>
+    = dao.observeAll()
+        .map(List<PokemonEntity>::toModel)
+
+    override fun observePokemon(id: Int): Flow<Pokemon?> {
+        return dao.observeOneById(id.toLong()).map(PokemonEntity::toModel)
+    }
+
+    override suspend fun save(pokemons: List<Pokemon>) {
+        val entities = pokemons.toEntity()
+        dao.create(entities)
+    }
+}`}
+>
+  <Paso lineas="1-3" titulo="La misma interfaz">
+    Implementa `PokemonLocalDataSource`, igual que la de memoria, pero recibe el `PokemonDao`. Al generar los métodos, el IDE los deja con `TODO("Not yet implemented")`.
+  </Paso>
+  <Paso lineas="4-6" titulo="Observar la lista">
+    `observeAll()` da un `Flow` de listas de **entidades**. El `map` del `Flow` convierte cada lista en una de modelos. Antes se probó con `.map` y los tipos explícitos, dio errores y se cambió por la referencia a función.
+  </Paso>
+  <Paso lineas="8-10" titulo="Observar uno">
+    El id del modelo es `Int` y el de la entidad `Long`: hace falta `toLong()`.
+  </Paso>
+  <Paso lineas="12-15" titulo="Guardar">
+    Pasa los modelos a entidades y los inserta. A diferencia de la de memoria (`clear()` + `addAll()`), no borra ni reemplaza lo que había.
+  </Paso>
+</Recorrido>
+
+### Cambiar un tipo en el @Binds
+
+En `AppModule` solo cambia el tipo del parámetro: antes `PokemonInMemoryDataSource`, ahora `PokemonLocalDBDatasource`.
+
+```kotlin title="core/di/AppModule.kt"
+@Binds
+@Singleton
+fun bindPokemonLocalDataSource(ds: PokemonLocalDBDatasource): PokemonLocalDataSource
+```
+
+El repositorio y la pantalla **no se tocan**, porque solo conocen la interfaz.
 
 <Flujo
-  titulo="Room, Flow y la pantalla"
-  nodos={["Pantalla", "ViewModel", "Repositorio", "Room", "API"]}
+  titulo="Leer la lista desde Room"
+  nodos={["Pantalla", "ViewModel", "Repositorio", "PokemonLocalDBDatasource", "Room"]}
 >
   <Mensaje de="Pantalla" a="ViewModel" titulo="collectAsStateWithLifecycle()">
     La pantalla empieza a recoger `state`. Mientras no llegue nada, enseña el `initialValue` de `stateIn`.
   </Mensaje>
   <Mensaje de="ViewModel" a="Repositorio" titulo="pokemons">
-    `stateIn` recoge el `Flow` del repositorio, que es el de la fuente local.
+    `stateIn` recoge el `Flow` del repositorio.
   </Mensaje>
-  <Mensaje de="Repositorio" a="Room" titulo="Flow de la tabla pokemon">
-    El repositorio pasa la petición a `PokemonLocalDBDatasource`, que observa la tabla a través del DAO.
+  <Mensaje de="Repositorio" a="PokemonLocalDBDatasource" titulo="_localDataSource.pokemons">
+    El repositorio no sabe si la fuente local es memoria o Room.
   </Mensaje>
-  <Mensaje de="Room" a="Pantalla" tipo="respuesta" titulo="Lista vacía">
-    La primera vez la tabla está vacía: la pantalla sale en blanco.
+  <Mensaje de="PokemonLocalDBDatasource" a="Room" titulo="dao.observeAll()">
+    La consulta `SELECT * FROM pokemon` devuelve un `Flow`, que vuelve a emitir cuando la tabla cambia.
   </Mensaje>
-  <Mensaje de="Repositorio" a="API" titulo="refresh()">
-    `refresh()` pide los pokémon a la API a través de la fuente remota.
+  <Mensaje de="Room" a="PokemonLocalDBDatasource" tipo="respuesta" titulo="Lista de PokemonEntity">
+    Llegan las filas de la tabla.
   </Mensaje>
-  <Mensaje de="API" a="Repositorio" tipo="respuesta" titulo="`List<Pokemon>`">
-    Llegan los 20 pokémon, ya pasados al modelo.
+  <Mensaje de="PokemonLocalDBDatasource" a="ViewModel" tipo="respuesta" titulo="Lista de Pokemon">
+    `toModel()` pasa las entidades a modelos, y la lista sube por el repositorio.
   </Mensaje>
-  <Mensaje de="Repositorio" a="Room" titulo="save(...)">
-    Se guardan en la tabla `pokemon`.
-  </Mensaje>
-  <Mensaje de="Room" a="Room" titulo="La tabla cambia">
-    Room detecta que la tabla ha cambiado y el `Flow` vuelve a emitir, esta vez con los 20.
-  </Mensaje>
-  <Mensaje de="Room" a="Pantalla" tipo="respuesta" titulo="Lista llena">
-    El valor nuevo sube por el repositorio y el `stateIn` del ViewModel, y Compose pinta la lista. Nadie ha tenido que avisar a la pantalla a mano.
+  <Mensaje de="ViewModel" a="Pantalla" tipo="respuesta" titulo="Loaded(pokemons)">
+    El ViewModel emite el estado y Compose pinta la lista. No ha hecho falta la red.
   </Mensaje>
 </Flujo>
 
+### La segunda ejecución: la app se cae
+
+<Steps>
+  <Step>
+
+#### Primera ejecución: funciona
+
+  La tabla está vacía, el `init` del repositorio hace `refresh()` y la lista sale.
+
+  </Step>
+  <Step>
+
+#### Segunda ejecución: se cae al arrancar
+
+  En el Logcat se lee `Error was captured in composition` y `FATAL EXCEPTION: main`. Pasa dos veces seguidas.
+
+  </Step>
+  <Step>
+
+#### Se depura
+
+  Con un *breakpoint* en el `readAllPokemon()` de la fuente remota, el Step Over acaba en `DoubleCheck.java`, de Dagger: es la clase con la que se implementa `@Singleton`. En la pila se ve `PokemonListScreen`, marcos ocultos y `DoubleCheck`. El repositorio se crea al pedir el ViewModel desde la pantalla, y su `init` se ejecuta ahí, en el hilo principal. Por eso el error sale "en la composición".
+
+  </Step>
+  <Step>
+
+#### Se comenta el init
+
+  Se comentan las líneas del `init` y la app vuelve a funcionar: la lista sale con los 20 pokémon que ya estaban en Room, **sin descargar nada**.
+
+  </Step>
+</Steps>
+
+Lo más probable es que fallara por clave primaria repetida: `refresh()` vuelve a bajar los mismos 20 pokémon y `@Insert`, sin estrategia de conflicto, intenta insertar ids que ya están <Dudoso nota="Es una deducción que encaja con las pruebas (con la tabla vacía funciona y sin el init también). El mensaje de la excepción no se lee en ninguna captura." />.
+
+```kotlin title="data/repository/PokemonRepositoryImpl.kt (16/11, final)"
+class PokemonRepositoryImpl @Inject constructor(
+    private val _remoteDataSource: PokemonRemoteDataSource,
+    private val _localDataSource: PokemonLocalDataSource,
+): PokemonRepository {
+
+    override val pokemons: Flow<List<Pokemon>> = _localDataSource.pokemons
+    override fun observePokemon(id: Int): Flow<Pokemon?> = _localDataSource.observePokemon(id)
+
+
+    init {
+
+        //runBlocking {
+        //    refresh()
+        //}
+
+    }
+
+    suspend fun refresh() {
+        val remotePokemons = _remoteDataSource.readAllPokemon()
+        _localDataSource.save(remotePokemons)
+    }
+
+    override suspend fun readAllPokemon(): List<Pokemon> {
+        return _remoteDataSource.readAllPokemon()
+    }
+
+    override suspend fun readPokemonById(id:Int): Pokemon? {
+        return _remoteDataSource.readPokemonById(id)
+    }
+}
+```
+
+- `refresh()` no lleva `override`: no está en la interfaz. Con el `init` comentado el IDE lo pinta en gris, porque **nadie lo llama**.
+- `readAllPokemon()` y `readPokemonById()` siguen leyendo de la red, no de Room.
+- En el Database Inspector se ve la base `pokemon-db` con la tabla `pokemon` y sus 20 filas. Ver [Room 3](/docs/2-dam/kotlin/datos/room#ver-la-base-de-datos-database-inspector).
+- Justo antes, la app pasa a una pantalla casi vacía con el texto "charizard" <Dudoso nota="Seguramente es el detalle de ese pokémon." />.
+
+### Lo que no conviene copiar
+
+Comentar el `init` evita el cierre, pero deja la app sin carga inicial: en una instalación limpia la lista saldría vacía. El arreglo tiene dos partes: que guardar dos veces no falle y que `refresh()` lo lance alguien que no bloquee el hilo principal.
+
+<Comparar titulo="Guardar datos que se vuelven a descargar">
+  <Lado tipo="evitar" titulo="Lo que se escribió">
+
+```kotlin
+@Insert
+suspend fun create(pokemons: List<PokemonEntity>)
+```
+
+Si algún id ya está en la tabla, `@Insert` falla.
+
+  </Lado>
+  <Lado tipo="bien" titulo="Mejor así">
+
+<NoDadoEnClase inline />
+
+```kotlin
+@Upsert
+suspend fun upsert(pokemons: List<PokemonEntity>)
+```
+
+Inserta las filas nuevas y actualiza las que ya están.
+
+  </Lado>
+</Comparar>
+
+<Comparar titulo="La carga inicial">
+  <Lado tipo="evitar" titulo="Lo que se escribió">
+
+```kotlin
+init {
+    runBlocking {
+        refresh()
+    }
+}
+```
+
+Bloquea el hilo principal mientras responde la API, y cualquier error tira la app al arrancar. Comentarlo deja la app sin descargar.
+
+  </Lado>
+  <Lado tipo="bien" titulo="Mejor así, en el ViewModel">
+
+<NoDadoEnClase inline />
+
+```kotlin
+init {
+    viewModelScope.launch {
+        try {
+            _repository.refresh()
+        } catch (e: IOException) {
+            Log.e("PokemonList", "No se ha podido actualizar", e)
+        }
+    }
+}
+```
+
+Para esto `refresh()` tiene que estar en la interfaz `PokemonRepository` (y llevar `override` en `PokemonRepositoryImpl`). `IOException` es de `java.io`. Si no hay red, la pantalla sigue con lo que haya en Room.
+
+  </Lado>
+</Comparar>
+
+Otras dos cosas: `observeOneById` devuelve un `Flow` que no admite nulos aunque la interfaz promete `Flow<Pokemon?>`, así que con un id que no está en la tabla falla en vez de emitir `null` (ver [Room 3](/docs/2-dam/kotlin/datos/room#el-dao-suspend-o-flow)), y el `body()!!` y el `pokemon!!` de la fuente remota pueden tirar la app si falla una petición (ver [Retrofit](/docs/2-dam/kotlin/datos/retrofit)).
+
 <NoSeVio titulo="La PokeApp con Room">
-  En las capturas del 16/11 no se ve el código de `PokemonLocalDBDatasource`, ni el de `PokemonDao` (las consultas que devuelven `Flow`), ni desde dónde se llama a `refresh()` ahora que el `init` está comentado. Tampoco se ve `readAllPokemon()` ni `readPokemonById()` leyendo de Room.
+  No se ven el `@Provides` del `PokemonDao` (la escritura se corta en `@P`), la excepción concreta del cierre, si `@Insert()` acabó con algún argumento ni desde dónde se llamará a `refresh()`: al acabar la clase, desde ningún sitio. Tampoco se ve `readAllPokemon()` ni `readPokemonById()` leyendo de Room.
 </NoSeVio>
 
 ## Cómo se suele terminar <NoDadoEnClase inline />
 
 <NoDadoEnClase>
-  Esto no se vio en clase: es la forma más estándar de rematar lo que se empezó el 09/11 y el 16/11. Los nombres (`observeAll`, `upsert`…) son inventados, no del profesor. La versión completa, con dos tablas relacionadas, manejo de errores y estado `Error`, está en [Room como fuente de verdad](/docs/2-dam/kotlin/para-el-proyecto/offline-first).
+  El DAO con `Flow`, los mapeos y `PokemonLocalDBDatasource` ya son de clase. Lo que sigue es lo que faltaría para rematarlo, y no se vio: `@Upsert`, la consulta nulable y quién llama a `refresh()`. La versión completa, con dos tablas relacionadas, manejo de errores y estado `Error`, está en [Room como fuente de verdad](/docs/2-dam/kotlin/para-el-proyecto/offline-first).
 </NoDadoEnClase>
 
-**1. El DAO devuelve `Flow`.** Las consultas que devuelven `Flow` **no** llevan `suspend`: el `Flow` ya avisa cada vez que cambia la tabla. Las que escriben, sí.
+**1. El DAO, con `@Upsert` y `observeOneById` nulable.**
 
 ```kotlin title="PokemonDao.kt"
 @Dao
@@ -273,39 +495,34 @@ interface PokemonDao {
     fun observeAll(): Flow<List<PokemonEntity>>
 
     @Query("SELECT * FROM pokemon WHERE id = :id")
-    fun observeById(id: Int): Flow<PokemonEntity?>
+    fun observeOneById(id: Long): Flow<PokemonEntity?>
 
     @Upsert
     suspend fun upsert(pokemons: List<PokemonEntity>)
 }
 ```
 
-`@Upsert` inserta si la fila no existe y la actualiza si ya existe, así que `refresh()` se puede llamar muchas veces sin errores de clave duplicada.
+Aquí `create` pasa a llamarse `upsert` (el nombre no es de clase). `@Upsert` inserta si la fila no existe y la actualiza si ya existe, así que `refresh()` se puede llamar muchas veces sin errores de clave duplicada.
 
-**2. La fuente local pasa entidades a modelo y al revés.**
+**2. La fuente local**, que usa los mismos `toModel()` y `toEntity()` de clase.
 
 ```kotlin title="PokemonLocalDBDatasource.kt"
-fun PokemonEntity.toModel() = Pokemon(id = id, name = name, pokemonImageUrl = imageUrl)
-fun Pokemon.toEntity() = PokemonEntity(id = id, name = name, imageUrl = pokemonImageUrl)
-
 class PokemonLocalDBDatasource @Inject constructor(
-    private val _dao: PokemonDao
+    private val dao: PokemonDao,
 ) : PokemonLocalDataSource {
     override val pokemons: Flow<List<Pokemon>> =
-        _dao.observeAll().map { lista -> lista.map { it.toModel() } }
+        dao.observeAll().map(List<PokemonEntity>::toModel)
 
     override fun observePokemon(id: Int): Flow<Pokemon?> =
-        _dao.observeById(id).map { it?.toModel() }
+        dao.observeOneById(id.toLong()).map { it?.toModel() }
 
     override suspend fun save(pokemons: List<Pokemon>) {
-        _dao.upsert(pokemons.map { it.toEntity() })
+        dao.upsert(pokemons.toEntity())
     }
 }
 ```
 
-Para esto `PokemonLocalDataSource` declara también `fun observePokemon(id: Int): Flow<Pokemon?>`, y el modelo `Pokemon` tiene `pokemonImageUrl: String?`.
-
-**3. `refresh()` lo lanza el ViewModel**, con `viewModelScope.launch`, en vez del `runBlocking` del repositorio (ver [Corrutinas](/docs/2-dam/kotlin/datos/corrutinas#cargar-datos-al-crear-el-repositorio)). Para eso `refresh()` pasa a la interfaz `PokemonRepository`.
+**3. `refresh()` lo lanza el ViewModel**, con `viewModelScope.launch` y `try`/`catch` (el código está en "Lo que no conviene copiar"), en vez del `runBlocking` del repositorio (ver [Corrutinas](/docs/2-dam/kotlin/datos/corrutinas#cargar-datos-al-crear-el-repositorio)). Para eso `refresh()` pasa a la interfaz `PokemonRepository`.
 
 ## Practica
 
@@ -332,10 +549,20 @@ Para esto `PokemonLocalDataSource` declara también `fun observePokemon(id: Int)
     <Opcion>Leyéndolo de Room</Opcion>
   </Pregunta>
   <Pregunta tipo="vf" enunciado="Si las dos fuentes locales cumplen la misma interfaz `PokemonLocalDataSource`, para pasar de la de memoria a la de Room hay que reescribir el repositorio." respuesta={false} explicacion="El repositorio solo conoce la interfaz `PokemonLocalDataSource`. Basta con cambiar el `@Binds` para que apunte a la otra implementación." />
-  <Pregunta enunciado="¿Por qué con Room la lista aparece sola después de `refresh()`?" explicacion="Una consulta de Room que devuelve `Flow` vuelve a emitir cada vez que cambia la tabla.">
-    <Opcion>Porque `refresh()` llama a la pantalla</Opcion>
+  <Pregunta enunciado="Si se guarda algo en una tabla de Room que la pantalla observa con `Flow`, ¿por qué se actualiza la pantalla sola?" explicacion="Una consulta de Room que devuelve `Flow` vuelve a emitir cada vez que cambia la tabla.">
+    <Opcion>Porque el DAO llama a la pantalla</Opcion>
     <Opcion correcta>Porque el `Flow` de Room vuelve a emitir cuando cambia la tabla</Opcion>
     <Opcion>Porque `runBlocking` repinta la pantalla</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="El 16/11, después de comentar el `init` del repositorio, ¿quién llama a `refresh()`?" explicacion="Nadie: el IDE lo pinta en gris. La lista sale porque la tabla ya tenía los 20 pokémon, pero en una instalación limpia saldría vacía.">
+    <Opcion>El ViewModel</Opcion>
+    <Opcion correcta>Nadie</Opcion>
+    <Opcion>Room, al abrir la base</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="¿Qué pasa si se llama a un `@Insert` sin estrategia de conflicto con un id que ya está en la tabla?" explicacion="La clave primaria no se puede repetir, así que falla con una excepción. `@Upsert` evita el problema: actualiza la fila que ya existe.">
+    <Opcion>Actualiza la fila</Opcion>
+    <Opcion correcta>Falla con una excepción</Opcion>
+    <Opcion>Inserta la fila con otro id</Opcion>
   </Pregunta>
 </Quiz>
 
@@ -344,7 +571,10 @@ Para esto `PokemonLocalDataSource` declara también `fun observePokemon(id: Int)
   <Tarjeta frente="Fuente de verdad">La fuente de la que lee siempre la pantalla. En offline-first, la local.</Tarjeta>
   <Tarjeta frente="`refresh()` en clase">`val remotePokemons = _remoteDataSource.readAllPokemon()` y `_localDataSource.save(remotePokemons)`.</Tarjeta>
   <Tarjeta frente="`savedStateHandle.toRoute<T>()`">Reconstruye en el ViewModel la ruta tipada con la que se navegó, para leer sus argumentos.</Tarjeta>
-  <Tarjeta frente="Nombres de la PokeApp con Room (16/11)">`PokemonLocalDBDatasource`, `PokemonDao`, `PokemonEntity` y la base `pokemon-db`.</Tarjeta>
+  <Tarjeta frente="Nombres de la PokeApp con Room (16/11)">`PokemonLocalDBDatasource`, `PokemonDao`, `PokemonEntity`, `PokemonDatabase` y la base `pokemon-db`.</Tarjeta>
+  <Tarjeta frente="Pasar de memoria a Room">Cambiar un tipo en un `@Binds`. El repositorio y la pantalla no se tocan.</Tarjeta>
+  <Tarjeta frente="`DoubleCheck` de Dagger">La clase con la que se implementa `@Singleton`. Que salga al depurar no significa que el fallo esté ahí.</Tarjeta>
+  <Tarjeta frente="Qué pasa al comentar el `init` del repositorio">La app deja de caerse, pero nadie llama a `refresh()`: se queda sin carga inicial.</Tarjeta>
   <Tarjeta frente="Consulta de Room que devuelve `Flow`">No lleva `suspend`. Vuelve a emitir cada vez que cambia la tabla.</Tarjeta>
 </Flashcards>
 
@@ -364,7 +594,7 @@ Para esto `PokemonLocalDataSource` declara también `fun observePokemon(id: Int)
 fun bindPokemonLocalDataSource(ds: PokemonLocalDBDatasource): PokemonLocalDataSource
 ```
 
-  El repositorio **no se toca**: recibe un `PokemonLocalDataSource` (la interfaz) y le da igual qué implementación le pase Hilt. Es justo para lo que sirven las interfaces entre capas.
+  El repositorio **no se toca**: recibe un `PokemonLocalDataSource` (la interfaz) y le da igual qué implementación le pase Hilt. Es justo para lo que sirven las interfaces entre capas, y es el cambio que se hizo en clase el 16/11. Además, Hilt tiene que saber crear el `PokemonDao`: de eso se encarga el `DatabaseModule` (en clase ese `@Provides` no se llega a ver).
 
   </Solucion>
 </Ejercicio>
@@ -382,6 +612,9 @@ class PokemonInMemoryDataSource @Inject constructor() : PokemonLocalDataSource {
     private val _pokemons = MutableStateFlow<List<Pokemon>>(emptyList())
 
     override val pokemons: Flow<List<Pokemon>> = _pokemons.asStateFlow()
+
+    override fun observePokemon(id: Int): Flow<Pokemon?> =
+        _pokemons.map { lista -> lista.firstOrNull { it.id == id } }
 
     override suspend fun save(pokemons: List<Pokemon>) {
         _pokemons.value = pokemons.toList()

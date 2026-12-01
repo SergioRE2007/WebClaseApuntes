@@ -16,9 +16,9 @@ La ToDoApp no fue el único proyecto. Este bloque usa ejemplos de todos:
 | --- | --- | --- | --- |
 | TipCalculator | `com.alanturing.tipcalculator.ui` | 07/10 | El estado pasa a un ViewModel. |
 | ToDoApp (rama `dev`) | `com.alanturing.todoapp` | 09/10 a 23/10 | Capas, Hilt con `@Binds`, navegación, `StateFlow` y estados sellados. |
-| PokeApp2627 | `com.alanturing.pokeapp2627` | 26/10, 09/11, 16/11 | DataSource, `@HiltAndroidApp`, `@Provides` para Retrofit, `savedStateHandle.toRoute()`. |
+| PokeApp2627 | `com.alanturing.pokeapp2627` | 26/10, 09/11, 16/11 | DataSource, `@HiltAndroidApp`, `@Provides` para Retrofit, `savedStateHandle.toRoute()` y la fuente local con Room. |
 | Room | <Dudoso nota="También se lee `com.turinglan.room`.">`com.turingalan.room`</Dudoso> | 13/11 | `@Provides` con `@ApplicationContext`, `@Inject constructor()` vacío, `by viewModels()`. |
-| ToDoOfflineFirst (rama `datastore`) | <Dudoso nota="El nombre varía entre capturas.">`com.turingalan.todoofflinefirst`</Dudoso> | 18/11 | Capas completas de ajustes, grafos anidados, `popBackStack()`. |
+| ToDoOfflineFirst (ramas `development`, `datastore` y `login`) | `com.turingalan.todoofflinefirst` | 16/11 a 30/11 | Room, capas completas de ajustes, grafos anidados, `popBackStack()`, [login](/docs/2-dam/kotlin/arquitectura/login-y-sesion), `popUpTo`, token en las peticiones, permisos y [cámara](/docs/2-dam/kotlin/multimedia). |
 
 ## Cómo creció la app
 
@@ -52,7 +52,7 @@ data class Task(
 
 #### La lista, por capas
 
-  `MainActivity` con `@AndroidEntryPoint` recibía el repositorio con `@Inject lateinit var` y se lo pasaba a `TaskListScreen`. La pantalla se construyó capa a capa: `Scaffold` vacío, `LazyColumn` con `items(key = { it.id })`, `TaskCard` (con `Card`, `Column`, `Row` y un `Switch` de solo lectura) y el botón flotante con el icono <Dudoso nota="Casi todas las capturas leen `add_24px`; otra lectura es `add_24dp`.">`add_24px`</Dudoso>.
+  `MainActivity` con `@AndroidEntryPoint` recibía el repositorio con `@Inject lateinit var` y se lo pasaba a `TaskListScreen`. La pantalla se construyó capa a capa: `Scaffold` vacío, `LazyColumn` con `items(key = { it.id })`, `TaskCard` (con `Card`, `Column`, `Row` y un `Switch` de solo lectura) y el botón flotante con el icono `add_24px`.
 
   </Step>
   <Step>
@@ -162,7 +162,7 @@ El árbol completo está en [Capas de la app](/docs/2-dam/kotlin/arquitectura/ca
 </Flujo>
 
 <Callout title="Por qué @Singleton importa tanto aquí">
-  Todos los ViewModels reciben **la misma** instancia de `TaskRepositoryInMemory`, así que una tarea creada en una pantalla existe para las demás. Como solo vive en memoria, **se pierde al cerrar la app**: para guardarla de verdad hace falta Room, que se vio el 13/11 en otro proyecto.
+  Todos los ViewModels reciben **la misma** instancia de `TaskRepositoryInMemory`, así que una tarea creada en una pantalla existe para las demás. Como solo vive en memoria, **se pierde al cerrar la app**: para guardarla de verdad hace falta Room, que se vio el 13/11 en otro proyecto y el 16/11 en ToDoOfflineFirst, otra app de tareas.
 </Callout>
 
 ## La deuda técnica que quedó
@@ -226,8 +226,8 @@ _repository.create(
 <NoSeVio titulo="Huecos de la ToDoApp">
   - El contenido de `ToDoApplication` (solo sale en el árbol).
   - Dónde se declara `nextId` y las funciones `readOne`, `complete`, `uncomplete` y `update` del repositorio en memoria con `suspend`.
-  - Cómo se rellena el estado `Error` de las pantallas.
-  - Cómo conecta el `NavHost` los callbacks `toList` y cómo se vuelve a la lista después de "Save".
+  - Cómo se rellena el estado `Error` de las pantallas. En ToDoOfflineFirst sí se ve, en el [login](/docs/2-dam/kotlin/arquitectura/login-y-sesion) del 23/11.
+  - Cómo conecta el `NavHost` los callbacks `toList` y cómo se vuelve a la lista después de "Save". En ToDoOfflineFirst sí se ve volver (27/11): en la rama `Created`, `LaunchedEffect(Unit) { onBack() }`.
   - El tramo de 24:29 a 26:26 de la clase del 23/10, que no tiene capturas de código.
 </NoSeVio>
 
@@ -260,7 +260,7 @@ _repository.create(
     <Opcion correcta>`TaskDetailViewModel`, con `savedStateHandle.toRoute()`</Opcion>
     <Opcion>`TaskCard`, que guarda el id</Opcion>
   </Pregunta>
-  <Pregunta enunciado="¿Qué partes de la ToDoApp no se llegan a ver en clase?" explicacion="El código de `ToDoApplication` y el relleno del estado `Error` no salen en ninguna captura. El módulo con `@Binds` y el `collectAsStateWithLifecycle()` sí se ven.">
+  <Pregunta enunciado="¿Qué partes de la ToDoApp no se llegan a ver en clase?" explicacion="El código de `ToDoApplication` y el relleno del estado `Error` de esta app no salen en ninguna captura (en el login del 23/11, que es de otro proyecto, sí se rellena). El módulo con `@Binds` y el `collectAsStateWithLifecycle()` sí se ven.">
     <Opcion correcta>El contenido de `ToDoApplication`</Opcion>
     <Opcion correcta>Cómo se rellena el estado `Error`</Opcion>
     <Opcion>El `ApplicationModule` con `@Binds`</Opcion>
@@ -473,7 +473,7 @@ Detalles que conviene entender:
 
 - La lista se actualiza sola porque el repositorio publica una lista **nueva** (`_notes.value + note`) y el ViewModel de la lista está suscrito con `stateIn`. El `NoteListViewModel` sigue vivo mientras la lista está en la pila, así que no hace falta volver a cargar.
 - La función sin estado se llama `NoteListContent` en vez de repetir el nombre como en clase. Así ninguna llamada puede encajar con las dos a la vez.
-- Volver justo después de `onCreate()` funciona aquí porque `create` no espera nada: la corrutina termina antes de salir. Si guardar tardara (una API, Room), al salir de la pantalla su ViewModel se destruye y la corrutina se cancela. Entonces habría que volver cuando el estado pasara a `Created`, con `LaunchedEffect`, que no se dio en clase.
+- Volver justo después de `onCreate()` funciona aquí porque `create` no espera nada: la corrutina termina antes de salir. Si guardar tardara (una API, Room), al salir de la pantalla su ViewModel se destruye y la corrutina se cancela. Entonces habría que volver cuando el estado pasara a `Created`, con `LaunchedEffect(Unit)`, como se hizo en ToDoOfflineFirst el 27/11.
 
 </Solucion>
 </Ejercicio>

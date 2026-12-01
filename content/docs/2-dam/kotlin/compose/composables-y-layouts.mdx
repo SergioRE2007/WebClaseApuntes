@@ -132,7 +132,7 @@ Button(
 
 ```kotlin
 Icon(
-    painterResource(id = R.drawable.add_24px),
+    painterResource(R.drawable.add_24px),
     contentDescription = "Create"
 )
 
@@ -145,11 +145,11 @@ Image(
 - **`Icon`** pinta un icono (normalmente de 24 dp) con el color del contenido que lo rodea. **`Image`** <NoDadoEnClase inline /> pinta una imagen con sus colores. En clase solo se usó `Icon`; el ejemplo de `Image` es de la chuleta de Compose.
 - **`contentDescription`** describe la imagen para la accesibilidad (lo lee TalkBack). Si es decorativa, `null`.
 - Un icono también puede ser un `ImageVector` (dibujado en código), como los `settings` y `arrow_back` del 18/11. Lo verás en [Material 3](/docs/2-dam/kotlin/compose/material-3#iconos).
-- El nombre del icono de añadir de la ToDoApp se lee <Dudoso nota="Otra captura lee `add_24dp`.">`add_24px`</Dudoso>.
+- El `Icon` del ejemplo es el de añadir de la ToDoApp (`add_24px`).
 
 ### Imágenes de internet con Coil
 
-<DeClase fecha="09/11" proyecto="PokeApp2627" />
+<DeClase fecha="09/11, 16/11" proyecto="PokeApp2627" nota="el uso es del 09/11; las dependencias se ven el 16/11" />
 
 `Image` solo carga recursos de la app. Para una URL (la imagen de cada pokémon) se usó **`AsyncImage`** de la librería **Coil**, que la descarga en segundo plano:
 
@@ -165,9 +165,12 @@ imageUrl?.let {
 
 `model` es la URL. El `?.let` hace que solo se pinte si hay URL. La fila completa está en [Listas](/docs/2-dam/kotlin/compose/listas#la-fila-de-cada-pokémon).
 
-<NoSeVio titulo="La dependencia de Coil">
-  No se ve qué dependencia de Coil se añadió ni su versión (09/11). Solo se ve el uso de `AsyncImage`.
-</NoSeVio>
+En Gradle son dos dependencias: Coil 3 necesita una librería de red aparte para descargar las imágenes.
+
+```kotlin title="app/build.gradle.kts"
+implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
+implementation("io.coil-kt.coil3:coil-compose:3.6.3")
+```
 
 ## Pintar según una condición
 
@@ -204,7 +207,7 @@ Para colocar varios elementos se usan tres contenedores:
 | `Row` | Uno **al lado** de otro (horizontal) | Un texto y su `Switch`. |
 | `Box` <NoDadoEnClase inline /> | Uno **encima** de otro, como capas | Un texto sobre una imagen, un indicador de carga sobre la lista. |
 
-En clase salieron `Column` y `Row` (con `Arrangement` y `Alignment`, el 07/10). `Box` no se usó: está aquí porque es el tercer contenedor básico.
+En clase salieron `Column` y `Row` (con `Arrangement` y `Alignment`, el 07/10). `Box` no se usó: está aquí porque es el tercer contenedor básico. El 27/11, para poner un botón encima de la imagen de la cámara, se usaron dos `Column` seguidas a pantalla completa (ver [más abajo](#práctica-rara-dos-column-en-vez-de-un-box)).
 
 Y dos parámetros para repartirlos:
 
@@ -295,26 +298,97 @@ El árbol queda así:
   E --> G[Switch]`}
 />
 
-### Separar los elementos <NoDadoEnClase inline />
+### Separar los elementos
 
-<NoDadoEnClase>
-  En clase los elementos iban pegados o separados con `padding`. Estas dos formas de dejar hueco entre ellos no salieron.
-</NoDadoEnClase>
+<DeClase fecha="23/11, 27/11, 30/11" proyecto="ToDoOfflineFirst" rama="login" />
 
-```kotlin
-Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Text("Uno")
-    Text("Dos")
-}
+Hasta el 18/11 los elementos iban pegados o separados con `padding`. En el login y en el formulario de crear tarea salen otras dos formas:
 
-Column {
-    Text("Uno")
+```kotlin title="TaskCreateScreen.kt (27/11, fragmento)"
+Column(
+    modifier = Modifier
+        .fillMaxSize()
+        .padding(padding)
+        .padding(16.dp)
+        .imePadding(),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+) {
+    // ... los dos TextField
     Spacer(modifier = Modifier.height(8.dp))
-    Text("Dos")
+    // ... los botones
 }
 ```
 
-`Arrangement.spacedBy(8.dp)` deja 8 dp entre cada par de hijos. `Spacer` es un hueco vacío del tamaño que le digas.
+- **`Arrangement.spacedBy(12.dp)`** deja 12 dp entre cada par de hijos.
+- **`Spacer`** es un hueco vacío del tamaño que le digas. Como también es un hijo, aquí sus 8 dp se suman a los 12 dp de arriba y a los 12 de abajo.
+- **`imePadding()`** deja sitio para el teclado cuando aparece (ver [Modifier](/docs/2-dam/kotlin/compose/modifier#los-más-usados)).
+- El 23/11, la `Column` del login va centrada en las dos direcciones: `horizontalAlignment = Alignment.CenterHorizontally` y `verticalArrangement = Arrangement.Center`.
+
+### Práctica rara: dos `Column` en vez de un `Box`
+
+<DeClase fecha="27/11, 30/11" proyecto="ToDoOfflineFirst" rama="login" />
+
+<Comparar titulo="Un botón encima del visor de la cámara">
+  <Lado tipo="evitar">
+
+```kotlin
+Column(
+    modifier = modifier.fillMaxSize()
+) {
+    uiState?.let {
+        CameraXViewfinder(
+            surfaceRequest = it,
+            modifier = modifier.fillMaxSize()
+        )
+    }
+}
+Column(
+    modifier = modifier.fillMaxSize(),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.Bottom
+) {
+
+    FilledIconButton(
+        onClick = viewModel::takePhoto,
+        modifier = Modifier.size(64.dp)
+    ) {
+        Icon(camera, contentDescription = "Camera")
+    }
+    Spacer(modifier = Modifier.height(64.dp))
+}
+```
+
+Funciona, pero depende de que quien llame ponga las dos `Column` una encima de otra, y el `modifier` recibido se aplica tres veces: si lleva un `padding`, el visor lo recibe dos veces.
+
+  </Lado>
+  <Lado tipo="bien">
+
+```kotlin
+Box(modifier = modifier.fillMaxSize()) {
+    uiState?.let {
+        CameraXViewfinder(
+            surfaceRequest = it,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+    FilledIconButton(
+        onClick = viewModel::takePhoto,
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(bottom = 64.dp)
+            .size(64.dp)
+    ) {
+        Icon(camera, contentDescription = "Camera")
+    }
+}
+```
+
+Un `Box` en la raíz, con el `modifier` una sola vez. `align` coloca a un hijo concreto dentro del `Box`.
+
+  </Lado>
+</Comparar>
+
+La pantalla entera está en [CameraX](/docs/2-dam/kotlin/multimedia/camerax).
 
 ## La convención `modifier: Modifier = Modifier`
 
@@ -346,7 +420,7 @@ Así, quien usa el composable puede ajustarlo desde fuera (darle tamaño, márge
 }`}
 />
 
-<Quiz titulo="Test: composables y layouts" descripcion="7 preguntas">
+<Quiz titulo="Test: composables y layouts" descripcion="8 preguntas">
   <Pregunta enunciado="¿Desde dónde se puede llamar a una función `@Composable`?" explicacion="Solo desde otra función `@Composable` (o desde `setContent`, que ya es un contexto de Compose). Desde un `onClick` o una función normal da error.">
     <Opcion>Desde cualquier función de Kotlin.</Opcion>
     <Opcion correcta>Solo desde otra función `@Composable`.</Opcion>
@@ -378,6 +452,12 @@ Así, quien usa el composable puede ajustarlo desde fuera (darle tamaño, márge
     <Opcion>Que el composable use `hiltViewModel()`.</Opcion>
     <Opcion>Compilar en modo release.</Opcion>
   </Pregunta>
+  <Pregunta enunciado="¿Qué hace `verticalArrangement = Arrangement.spacedBy(12.dp)` en una `Column`?" explicacion="Deja 12 dp entre cada par de hijos. No añade hueco antes del primero ni después del último.">
+    <Opcion>Da 12 dp de alto a cada hijo.</Opcion>
+    <Opcion correcta>Deja 12 dp entre cada par de hijos.</Opcion>
+    <Opcion>Deja 12 dp alrededor de la `Column`.</Opcion>
+    <Opcion>Centra los hijos en vertical.</Opcion>
+  </Pregunta>
   <Pregunta tipo="texto" enunciado="¿Qué valor de `contentDescription` se pone en una imagen puramente decorativa?" respuesta="null" explicacion="Con `null`, los lectores de pantalla la ignoran." />
 </Quiz>
 
@@ -388,6 +468,7 @@ Así, quien usa el composable puede ajustarlo desde fuera (darle tamaño, márge
   <Tarjeta frente="`Column`, `Row`, `Box`">Hijos uno debajo de otro; uno al lado de otro; uno encima de otro (capas).</Tarjeta>
   <Tarjeta frente="`Arrangement` frente a `Alignment`">`Arrangement` reparte en el eje principal; `Alignment` coloca en el otro eje.</Tarjeta>
   <Tarjeta frente="`contentDescription`">Describe la imagen para la accesibilidad. `null` si es decorativa.</Tarjeta>
+  <Tarjeta frente="`Arrangement.spacedBy` y `Spacer`">`spacedBy(12.dp)` deja el mismo hueco entre todos los hijos; `Spacer` es un hueco suelto del tamaño que le des.</Tarjeta>
   <Tarjeta frente="¿Cómo se pinta algo solo a veces?">Con un `if`, un `when` o un `?.let` dentro del composable: si no se ejecuta, no se pinta.</Tarjeta>
 </Flashcards>
 

@@ -183,10 +183,10 @@ De ese momento las capturas solo recogen que se escribió `scope = GlobalScope`.
 
 ```kotlin
 val state: StateFlow<PokemonListScreenState> = _repository.pokemons
-    .map<List<Pokemon>, PokemonListScreenState> { PokemonListScreenState.Loaded(pokemons = it) }
+    .map<List<Pokemon>, PokemonListScreenState> { PokemonListScreenState.Loaded(it) }
     .stateIn(
         scope = GlobalScope,
-        started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+        started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = PokemonListScreenState.Loading
     )
 ```
@@ -198,10 +198,10 @@ val state: StateFlow<PokemonListScreenState> = _repository.pokemons
 
 ```kotlin
 val state: StateFlow<PokemonListScreenState> = _repository.pokemons
-    .map<List<Pokemon>, PokemonListScreenState> { PokemonListScreenState.Loaded(pokemons = it) }
+    .map<List<Pokemon>, PokemonListScreenState> { PokemonListScreenState.Loaded(it) }
     .stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+        started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = PokemonListScreenState.Loading
     )
 ```
@@ -212,6 +212,15 @@ Con `viewModelScope`, todo se cancela cuando el ViewModel se destruye.
 </Comparar>
 
 `stateIn` y `WhileSubscribed` se explican en [Flow y stateIn](/docs/2-dam/kotlin/datos/flow-y-statein).
+
+### Los ámbitos creados a mano
+
+<DeClase fecha="18/11, 25/11" proyecto="ToDoOfflineFirst" />
+
+Después salieron dos ámbitos fuera de un ViewModel:
+
+- `CoroutineScope(Dispatchers.IO + SupervisorJob())`, como `scope` del DataStore (18/11). Está en un `@Singleton`, así que vive lo que la app: ver [DataStore](/docs/2-dam/kotlin/datos/datastore).
+- `CoroutineScope(Dispatchers.Default).launch { remote.user.collect { ... } }` dentro de un `@Provides` (25/11), para que el interceptor tenga el token. **No conviene copiarlo**: nadie guarda ese ámbito ni lo cancela, el mismo problema que `GlobalScope`. La alternativa está en [OkHttp y el token](/docs/2-dam/kotlin/datos/okhttp-y-token).
 
 ## Cargar datos al crear el repositorio
 
@@ -243,7 +252,22 @@ suspend fun refresh() {
   No se ve la explicación del profesor de por qué `CoroutineScope(Dispatchers.IO).launch` deja la pantalla en blanco. La interpretación del resumen de clase es que la fuente local, `flow { emit(_pokemons) }`, emite una sola vez al recogerla, y si `refresh()` termina después, ya no vuelve a emitir y la lista se queda vacía. <Dudoso nota="Es una deducción, no lo dijo el profesor." />
 </NoSeVio>
 
-El 16/11 el `init { runBlocking { refresh() } }` aparece **comentado**, y no se ve desde dónde se llama entonces a `refresh()`. Todo el repositorio offline-first está en [Offline-first](/docs/2-dam/kotlin/datos/offline-first).
+El 16/11, con la PokeApp ya sobre Room, la primera ejecución funciona, pero en la segunda **la app se cae al arrancar**. Se depura, se comenta el `init` y vuelve a funcionar:
+
+```kotlin title="data/repository/PokemonRepositoryImpl.kt (16/11, al final)"
+init {
+
+    //runBlocking {
+    //    refresh()
+    //}
+
+}
+```
+
+- La excepción no se lee. Lo más probable es una clave primaria repetida: la tabla ya tiene los 20 pokémon y el `@Insert` los vuelve a insertar <Dudoso nota="Es una deducción: solo se lee FATAL EXCEPTION: main y Error was captured in composition. Encaja con que la primera vez, con la tabla vacía, funcione." />.
+- Comentar el `init` quita el fallo, pero **nadie llama ya a `refresh()`**: en una instalación limpia la lista saldría vacía.
+
+Todo el repositorio offline-first está en [Offline-first](/docs/2-dam/kotlin/datos/offline-first).
 
 <Comparar titulo="La carga inicial">
   <Lado tipo="evitar">
@@ -259,7 +283,7 @@ class PokemonRepositoryImpl @Inject constructor(
 }
 ```
 
-`runBlocking` congela la app hasta que responde la red. Y si en vez de eso se usa `CoroutineScope(Dispatchers.IO)`, ese ámbito tampoco pertenece a nadie, igual que `GlobalScope`.
+`runBlocking` congela la app hasta que responde la red y, con Room, una excepción en ese `init` tira la app al arrancar. Y si en vez de eso se usa `CoroutineScope(Dispatchers.IO)`, ese ámbito tampoco pertenece a nadie, igual que `GlobalScope`.
 
   </Lado>
   <Lado tipo="bien">
@@ -282,25 +306,43 @@ class PokemonListViewModel @Inject constructor(
 }
 ```
 
-`refresh()` pasa a la interfaz y la lanza el ViewModel con `viewModelScope.launch`: no bloquea y se cancela si se cierra la pantalla. Para que la lista aparezca cuando llegan los datos, la fuente local tiene que avisar de los cambios (por ejemplo, Room con consultas que devuelven `Flow`). Está entero en [Room como fuente de verdad](/docs/2-dam/kotlin/para-el-proyecto/offline-first).
+`refresh()` pasa a la interfaz y la lanza el ViewModel con `viewModelScope.launch`: no bloquea y se cancela si se cierra la pantalla. Para que la lista aparezca cuando llegan los datos, la fuente local tiene que avisar de los cambios (por ejemplo, Room con consultas que devuelven `Flow`). Y en Room el guardado tiene que admitir filas que ya existen. Está entero en [Room como fuente de verdad](/docs/2-dam/kotlin/para-el-proyecto/offline-first).
 
   </Lado>
 </Comparar>
 
-## Los `Dispatchers` <NoDadoEnClase inline />
+## `withContext` y los `Dispatchers`
 
-En clase salen `Dispatchers.IO` (en los intentos de arriba) y `withContext`, pero no se explican. Un *dispatcher* decide **en qué hilos** corre una corrutina:
+<DeClase fecha="16/11" proyecto="ToDoOfflineFirst" />
+
+El 09/11 `withContext` no servía, porque se llamaba desde un `init`. El 16/11 se usa donde sí se puede, dentro de una función `suspend`:
+
+```kotlin title="TaskLocalDataSource.kt (fragmento)"
+override suspend fun create(task: Task) {
+    withContext(Dispatchers.IO) {
+        taskDao.insert(task.toEntity())
+    }
+}
+```
+
+`withContext` ejecuta el bloque en otro *dispatcher*, espera a que termine y vuelve al de antes. En la PokeApp, `save` llama al DAO sin él.
+
+### Qué es cada uno <NoDadoEnClase inline />
+
+En clase se usan `Dispatchers.IO` (09/11, 16/11 y 18/11) y `Dispatchers.Default` (25/11), pero en las capturas no hay una explicación de cada uno. Un *dispatcher* decide **en qué hilos** corre una corrutina:
 
 - `Dispatchers.Main`: el hilo principal. Es el que usa `viewModelScope` por defecto.
 - `Dispatchers.IO`: un grupo de hilos para tareas que esperan (ficheros, red bloqueante).
-- `withContext(Dispatchers.IO) { ... }`: ejecuta un trozo en otro dispatcher y vuelve. Es `suspend`.
+- `Dispatchers.Default`: un grupo de hilos para cálculo (ordenar, procesar listas grandes).
 
-Las funciones `suspend` de **Retrofit** y de **Room** ya se encargan solas de no usar el hilo principal, así que puedes llamarlas desde `viewModelScope.launch` sin `withContext`. Por eso el código de clase funciona sin cambiar de dispatcher.
+Las funciones `suspend` de **Retrofit** y de **Room** ya se encargan solas de no usar el hilo principal, así que puedes llamarlas desde `viewModelScope.launch` sin `withContext`. Por eso el `withContext` del 16/11 no era imprescindible: en la PokeApp funciona sin él.
 
 ## Errores que salieron en clase
 
-- **`Suspend function '...' should be called only from a coroutine or another suspend function`**: estás llamando a una `suspend` desde una función normal (como el `init`). Lánzala dentro de `viewModelScope.launch { }`.
+- **`Suspend function '...' should be called only from a coroutine or another suspend function`**: estás llamando a una `suspend` desde una función normal (como el `init`). Lánzala dentro de `viewModelScope.launch { }`. El 25/11 volvió a pasar al llamar a `search()` desde el `init` de `TaskListViewModel`.
 - **La pantalla se queda en blanco al arrancar**: carga de datos con `CoroutineScope(Dispatchers.IO).launch` en el `init` del repositorio. Lanza `refresh()` con `viewModelScope.launch` desde el ViewModel, y haz que la fuente local avise cuando cambia (un `Flow` de Room o un `MutableStateFlow`): si emite una sola vez, la lista seguirá vacía aunque la carga vaya bien.
+
+- **La app se cae al arrancar la segunda vez** (16/11): una excepción dentro del `init` del repositorio. Sale "en la composición" porque el repositorio se crea al pedir el ViewModel desde la pantalla, en el hilo principal.
 
 Y una práctica rara que conviene no copiar: el 23/10 se llamó a `viewModel.load()` dentro del `when` de la pantalla (rama `Initial`). Un composable se ejecuta en cada recomposición, así que podría lanzar la carga muchas veces. En clase no llegó a pasar, porque el estado empezaba en `Loading` y esa rama nunca se ejecutaba. La carga va en el `init` del ViewModel.
 
@@ -343,12 +385,17 @@ Y una práctica rara que conviene no copiar: el 23/10 se llamó a `viewModel.loa
     <Opcion>Porque no funciona con `Flow`</Opcion>
     <Opcion>Porque solo existe en Java</Opcion>
   </Pregunta>
-  <Pregunta enunciado="¿Qué hace `runBlocking { refresh() }` en el `init` del repositorio?" explicacion="Funciona, pero congela el hilo que lo llama hasta que responde la API. En clase se usó como solución provisional y el 16/11 aparece comentado.">
+  <Pregunta enunciado="¿Qué hace `runBlocking { refresh() }` en el `init` del repositorio?" explicacion="Funciona, pero congela el hilo que lo llama hasta que responde la API. En clase se usó como solución provisional y el 16/11 se comentó, después de que la app se cayera en la segunda ejecución.">
     <Opcion>Lanza `refresh()` en segundo plano</Opcion>
     <Opcion correcta>Bloquea el hilo hasta que termina `refresh()`</Opcion>
     <Opcion>No compila</Opcion>
   </Pregunta>
   <Pregunta tipo="vf" enunciado="`withContext(Dispatchers.IO) { }` sirve para llamar a una función `suspend` desde el bloque `init`." respuesta={false} explicacion="`withContext` también es `suspend`, así que tampoco se puede llamar desde `init`. Es lo que pasó en clase." />
+  <Pregunta enunciado="El 16/11, con el `init { runBlocking { refresh() } }` comentado, ¿qué pasa en una instalación limpia de la PokeApp?" explicacion="La app no se cae, pero nadie llama a `refresh()`: la tabla está vacía y la lista también.">
+    <Opcion>Se descargan los pokémon igual</Opcion>
+    <Opcion correcta>La lista sale vacía, porque nadie llama a `refresh()`</Opcion>
+    <Opcion>La app se cae al arrancar</Opcion>
+  </Pregunta>
   <Pregunta tipo="texto" enunciado="¿Qué escribes en un ViewModel para lanzar una corrutina que se cancele sola al destruirlo? (solo el nombre del ámbito)" respuesta={["viewModelScope", "viewModelScope.launch"]} explicacion="`viewModelScope.launch { ... }`." />
 </Quiz>
 
@@ -358,6 +405,7 @@ Y una práctica rara que conviene no copiar: el 23/10 se llamó a `viewModel.loa
   <Tarjeta frente="`viewModelScope`">El ámbito de corrutinas de cada ViewModel. Se cancela solo cuando el ViewModel se destruye.</Tarjeta>
   <Tarjeta frente="`delay` frente a `Thread.sleep`">`delay` suspende la corrutina y deja el hilo libre. `Thread.sleep` bloquea el hilo.</Tarjeta>
   <Tarjeta frente="`runBlocking`">Bloquea el hilo que lo llama hasta que termina el bloque. En clase, solución provisional en el `init` del repositorio.</Tarjeta>
+  <Tarjeta frente="`withContext(Dispatchers.IO) { }`">Ejecuta el bloque en otro dispatcher, espera y vuelve. Es `suspend`: se usa dentro de una función `suspend` (16/11), no en un `init`.</Tarjeta>
   <Tarjeta frente="¿Por qué no `GlobalScope`?">Porque no está ligado a ningún ciclo de vida: el trabajo sigue aunque la pantalla y el ViewModel ya no existan.</Tarjeta>
   <Tarjeta frente="`delay(1.seconds)`">`delay` con un `Duration`. `seconds` y `milliseconds` vienen de `kotlin.time.Duration.Companion`.</Tarjeta>
 </Flashcards>
@@ -454,6 +502,7 @@ class NotaListViewModel @Inject constructor(
   <Termino nombre="viewModelScope.launch">Lanza una corrutina ligada al ViewModel. Se cancela cuando el ViewModel se destruye.</Termino>
   <Termino nombre="delay">Pausa la corrutina un tiempo sin bloquear el hilo. Admite milisegundos o un `Duration`.</Termino>
   <Termino nombre="runBlocking">Bloquea el hilo hasta que acaba el bloque. No se usa para cargar datos en una app.</Termino>
+  <Termino nombre="withContext">Función `suspend` que ejecuta un bloque en otro dispatcher y vuelve.</Termino>
   <Termino nombre="GlobalScope">Ámbito global sin ciclo de vida. Se descartó en clase.</Termino>
 </Glosario>
 

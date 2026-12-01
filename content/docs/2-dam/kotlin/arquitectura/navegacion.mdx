@@ -1,12 +1,12 @@
 ---
 title: Navegación con rutas tipadas
-description: Cómo se pasa de una pantalla a otra con Navigation Compose tal como se dio en clase. Rutas @Serializable, NavHost, rememberNavController, callbacks en vez de pasar el navController, toRoute en el destino y en el ViewModel, popBackStack y grafos anidados.
+description: Cómo se pasa de una pantalla a otra con Navigation Compose tal como se dio en clase. Rutas @Serializable, NavHost, rememberNavController, callbacks en vez de pasar el navController, toRoute en el destino y en el ViewModel, popBackStack, grafos anidados, popUpTo tras el login y la navegación troceada en extensiones.
 icon: Route
 ---
 
 import { PilaNavegacion } from '@/components/temas/arquitectura/pila-navegacion';
 
-Una app con varias pantallas necesita una forma de ir de una a otra, de volver y de pasar datos (por ejemplo, el id de la tarea que se quiere ver). En clase se usó **Navigation Compose** con **rutas tipadas**: cada destino es una clase de Kotlin y no un texto. Se montó el 09/10 en la ToDoApp y el 18/11 se amplió con grafos anidados.
+Una app con varias pantallas necesita una forma de ir de una a otra, de volver y de pasar datos (por ejemplo, el id de la tarea que se quiere ver). En clase se usó **Navigation Compose** con **rutas tipadas**: cada destino es una clase de Kotlin y no un texto. Se montó el 09/10 en la ToDoApp, el 18/11 se amplió con grafos anidados, el 23/11 llegó el login con `popUpTo` y el 27/11 el archivo ya estaba troceado en funciones. La versión vigente de ToDoOfflineFirst es [la del 27/11](#la-navegación-troceada).
 
 <Callout type="idea" title="Lo que vas a aprender">
   - Declarar las rutas como una clase sellada con `@Serializable`.
@@ -14,6 +14,8 @@ Una app con varias pantallas necesita una forma de ir de una a otra, de volver y
   - Por qué las pantallas reciben **callbacks** y no el `navController`.
   - Leer los argumentos con `toRoute()` en el destino y con `savedStateHandle.toRoute()` en el ViewModel.
   - Volver atrás con `popBackStack()` y agrupar pantallas en grafos anidados.
+  - Que "atrás" no vuelva al login, con `popUpTo`.
+  - Trocear el `NavHost` en extensiones de `NavGraphBuilder` y `NavHostController`.
 </Callout>
 
 ## Antes de Navigation: el parche
@@ -45,10 +47,44 @@ implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
 ```
 
 - `libs.navigation.compose` es `androidx.navigation:navigation-compose:2.10.2`.
-- Las rutas tipadas necesitan además el **plugin de serialización** de Kotlin (lo decía la teoría de Moodle de esa clase), que es el que procesa `@Serializable`.
+- Las rutas tipadas necesitan además el **plugin de serialización** de Kotlin, que es el que procesa `@Serializable`. Se declara en el proyecto y se aplica en `app`, igual que los de KSP y Hilt:
 
-<NoDadoEnClase titulo="Cómo se añade el plugin de serialización">
-  En las capturas no se ve dónde se declara el plugin. La forma estándar con el catálogo es declararlo con la misma versión que Kotlin y aplicarlo en `app`.
+```kotlin title="build.gradle.kts del proyecto (09/10)"
+plugins {
+    alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.kotlin.compose) apply false
+    id("com.google.devtools.ksp") version "2.3.12" apply false
+    id("com.google.dagger.hilt.android") version "2.60.1" apply false
+    kotlin("plugin.serialization") version "2.0.21" apply false
+}
+```
+
+<Comparar titulo="El plugin de serialización en app/build.gradle.kts">
+  <Lado tipo="evitar" titulo="Como se pegó el 09/10">
+
+```kotlin
+kotlin("plugin.serialization") version "2.0.21" apply false
+```
+
+Con `apply false` el plugin **no se aplica** al módulo y `@Serializable` no generaría nada.
+
+  </Lado>
+  <Lado tipo="bien" titulo="Como está en ToDoOfflineFirst (16/11)">
+
+```kotlin
+kotlin("plugin.serialization")
+```
+
+Sin versión ni `apply false`: la versión se declara en el `build.gradle.kts` del proyecto.
+
+  </Lado>
+</Comparar>
+
+- <Dudoso nota="La línea se ve recién pegada con `version` y `apply false`. Después, el cursor está donde encaja haberla corregido, pero la línea no está a la vista.">Cómo quedó esa línea en la ToDoApp</Dudoso> el 09/10 no se ve.
+- El plugin va en la 2.0.21 y Kotlin en la 2.2.10. Lo habitual es que lleven la misma versión, porque es un plugin del compilador.
+
+<NoDadoEnClase titulo="El plugin de serialización con el catálogo">
+  En clase no se usó el catálogo para este plugin. La forma estándar es declararlo con la misma versión que Kotlin y aplicarlo en `app` con `alias`.
 </NoDadoEnClase>
 
 ```toml title="gradle/libs.versions.toml (no dado en clase)"
@@ -81,6 +117,18 @@ sealed class Route(val route: String) {
     class TaskDetail(val id: Int) : Route(route = "taskDetail/$id")
 }
 ```
+
+Se llegó a ese código por pasos:
+
+| Hora | Cómo estaba `Routes.kt` |
+| --- | --- |
+| 09:05 | `sealed class Route(val route:String)` con un solo `object List: Route("taskList")`. Ese nombre tapa el `List` de Kotlin dentro de la clase. |
+| 09:09 | `List` pasa a `TaskList`, y se añaden `TaskCreate` y `class TaskDetail(id:Int)`. Todavía sin `@Serializable` y sin `val`. |
+| Parte 2 | Con `@Serializable` y `val id: Int`. Sin `val`, `id` solo sería un parámetro del constructor y `detail.id` no existiría. |
+
+<NoSeVio titulo="Cuándo se añade @Serializable">
+  El paso a `@Serializable` y `val id` ocurre entre las 09:09 y el principio de la segunda parte, y no hay capturas de ese tramo.
+</NoSeVio>
 
 - Una **clase sellada**: solo existen los destinos declarados aquí. Si mañana añades uno, está todo en este archivo.
 - Los destinos **sin datos** son `object` (`TaskList`, `TaskCreate`). Los que **llevan datos** son `class` con propiedades: `TaskDetail(val id: Int)` lleva el id de la tarea.
@@ -351,7 +399,7 @@ class PokemonDetailViewModel @Inject constructor(
 </Recorrido>
 
 - <Dudoso nota="No se ve en las capturas; se ha puesto porque sin él la app se cae (lo enseñó el propio profesor el 18/11).">`@HiltViewModel`</Dudoso> de esta clase no se ve en las capturas.
-- <Dudoso nota="No se ve implementado ni en el LocalDataSource ni en la interfaz del repositorio.">`observePokemon(id)`</Dudoso> se usa, pero no se ve cómo está hecho.
+- `observePokemon(id)` se añadió ese día a la interfaz `PokemonRepository` (14:12) y el 16/11 se ve implementado en las dos fuentes locales, la de memoria y la de Room. Su declaración en la interfaz `PokemonLocalDataSource` no se ve: se deduce de los `override`.
 
 En la ToDoApp, el `TaskDetailViewModel` de las capturas del documento hace lo mismo:
 
@@ -372,7 +420,7 @@ Así, el destino del `NavHost` ya no necesita leer el argumento: la pantalla es 
 
 ## Volver a la pantalla anterior
 
-<DeClase fecha="18/11" proyecto="ToDoOfflineFirst" />
+<DeClase fecha="18/11, 23/11, 27/11" proyecto="ToDoOfflineFirst" />
 
 Navegar **mete** una pantalla en la pila; `popBackStack()` **saca** la de arriba y vuelve a la anterior (lo mismo que el botón atrás del sistema). Igual que para ir, la pantalla recibe un callback y el `NavHost` decide:
 
@@ -396,14 +444,32 @@ Button(
 ```
 
 <NoSeVio titulo="Volver después de guardar en la ToDoApp">
-  En la ToDoApp no se ve cómo conecta el `NavHost` los callbacks `toList` de las pantallas de crear y de detalle, ni la vuelta a la lista después de "Save". `popBackStack()` solo aparece el 18/11, en otro proyecto.
+  En la ToDoApp no se ve cómo conecta el `NavHost` los callbacks `toList` de las pantallas de crear y de detalle, ni la vuelta a la lista después de "Save". `popBackStack()` aparece desde el 18/11, en ToDoOfflineFirst.
 </NoSeVio>
 
-Si guardar tarda (es una corrutina), volver justo al pulsar puede llegar antes de que termine. La forma de volver cuando el estado pasa a `Created`, con `LaunchedEffect`, está en [Estados de pantalla](/docs/2-dam/kotlin/arquitectura/estados-de-pantalla) y no se dio en clase.
+### Volver cuando ha terminado de guardar
+
+<DeClase fecha="27/11" proyecto="ToDoOfflineFirst" />
+
+Si guardar tarda (es una corrutina), volver justo al pulsar puede llegar antes de que termine. En ToDoOfflineFirst se vuelve como **reacción al estado**: cuando pasa a `Created`.
+
+```kotlin title="features/task/ui/TaskCreateScreen.kt (27/11, fragmento)"
+TaskCreateUiState.Created -> {
+    LaunchedEffect(Unit) {
+        onBack()
+    }
+}
+```
+
+`LaunchedEffect(Unit)` hace que `onBack()` se llame una vez y no en cada recomposición. El 23/11 se hizo lo mismo en el login: `is LoginUiState.LoggedIn -> { LaunchedEffect(Unit) { toHome() } }`. Está explicado en [Estados de pantalla](/docs/2-dam/kotlin/arquitectura/estados-de-pantalla#volver-cuando-termina).
 
 ## Grafos anidados
 
 <DeClase fecha="18/11" proyecto="ToDoOfflineFirst" rama="datastore" />
+
+<Callout type="warn" title="Este montaje cambió el 23/11">
+  El código de esta sección es el del 18/11. El 23/11 desaparece el grafo `SettingsFeature` (`Settings` queda como destino suelto, `onSettings` navega a `Routes.Settings` y `SettingsScreen` recibe `onBack`) y se añade `AuthFeature`. Lo tienes en [Login y popUpTo](#login-y-popupto) y, troceado, en [La navegación troceada](#la-navegación-troceada).
+</Callout>
 
 Cuando la app crece, las pantallas se agrupan por funcionalidad. Un **grafo anidado** es un grupo de destinos con su propia pantalla de inicio. El 18/11 se separaron las pantallas de tareas y la de ajustes:
 
@@ -419,7 +485,8 @@ abstract class Routes(val route: String) {
 }
 ```
 
-- <Dudoso nota="Probablemente `task_detail/$id`, como en la ToDoApp.">`"task_detail[$id]"`</Dudoso>: así se lee la ruta de texto del detalle.
+- `"task_detail[$id]"` está escrito así, con corchetes. No afecta, porque se navega por tipo.
+- Los grafos se llamaron primero `Task` y `Settings`, con una pantalla `SettingsForm`; quedaron como arriba.
 - Aquí `Routes` es una `abstract class`, no una `sealed class` como en la ToDoApp. Se lee igual en muchas capturas, así que parece seguro.
 - `TaskFeature` y `SettingsFeature` no son pantallas: son los **grafos**.
 
@@ -464,9 +531,283 @@ fun MainNavigation(modifier: Modifier = Modifier) {
 
 El `onSettings` también sube por callbacks: la barra superior reutilizable `ApplicationTopBar` recibe `onSettings: () -> Unit = {}` y se lo pasa al `IconButton` del engranaje; `TaskListScreen` se lo pasa a la barra; y el `NavHost`, a `TaskListScreen`. Ninguna pantalla conoce el `navController`.
 
+## Login y popUpTo
+
+<DeClase fecha="23/11" proyecto="ToDoOfflineFirst" />
+
+Con el login, la app arranca en otro grafo y, al entrar, pasa al de tareas. Se hizo en cuatro pasos:
+
+1. `toHome = { }` estaba vacío: al entrar, la pantalla se quedaba en blanco.
+2. `toHome = { navController.navigate(Routes.TaskList) }`: funciona.
+3. Se separan los grafos `AuthFeature` (Login y Register) y `TaskFeature`, y se navega al grafo: `navigate(Routes.TaskFeature)`.
+4. Se añade `popUpTo` para que "atrás" desde las tareas no vuelva al login.
+
+```kotlin title="core/ui/navigation/MainNavigation.kt (23/11, parte del login)"
+navigation<Routes.AuthFeature>(
+    startDestination = Routes.Login
+) {
+
+    composable<Routes.Login> {
+        LoginScreen(
+            toRegister = {
+                navController.navigate(Routes.Register)
+            },
+            toHome = {
+                navController.navigate(Routes.TaskFeature) {
+                    popUpTo<Routes.AuthFeature>(
+
+                    )
+                }
+            }
+        )
+
+    }
+    composable<Routes.Register> {
+        RegisterScreen()
+    }
+}
+```
+
+- La lambda de `navigate` configura el salto. `popUpTo<Grafo>()` saca de la pila **lo que hay por encima de esa ruta** antes de poner la nueva: aquí, la pantalla de login.
+- El `startDestination` del `NavHost` pasa a ser `Routes.AuthFeature`.
+- `popUpToBuilder =`, que sale en gris dentro de los paréntesis, es una pista del IDE.
+- `RegisterScreen` no se abre. Las pantallas y el ViewModel están en [Login y sesión](/docs/2-dam/kotlin/arquitectura/login-y-sesion).
+
+<Comparar titulo="Quitar el login de la pila">
+  <Lado tipo="evitar" titulo="Así se hizo el 23/11">
+
+```kotlin
+navController.navigate(Routes.TaskFeature) {
+    popUpTo<Routes.AuthFeature>()
+}
+```
+
+Quita lo que hay encima del grafo, incluido Login, pero no pide quitar el propio grafo `AuthFeature`.
+
+  </Lado>
+  <Lado tipo="bien">
+
+```kotlin
+navController.navigate(Routes.TaskFeature) {
+    popUpTo<Routes.AuthFeature> { inclusive = true }
+}
+```
+
+<NoDadoEnClase inline /> Con `inclusive = true` se quita también el grafo. Es lo habitual después de un login.
+
+  </Lado>
+</Comparar>
+
+<NoSeVio titulo="El popUpTo del 27/11">
+  El 27/11 `loginScreen(navController)` ya lleva `popUpTo<Routes.AuthFeature> {`, con lambda, pero la captura se corta ahí y <Dudoso nota="El contenido de la lambda no se ve en ninguna captura.">no se sabe</Dudoso> si dentro pone `inclusive = true`.
+</NoSeVio>
+
+## La navegación troceada
+
+<DeClase fecha="27/11" proyecto="ToDoOfflineFirst" nota="versión vigente" />
+
+El 27/11 `MainNavigation.kt` ya estaba partido en funciones pequeñas (no se ve cómo se trocea entre el 23 y el 27/11) y se le añadió la pantalla de la cámara. Las rutas:
+
+```kotlin title="core/ui/navigation/Routes.kt (27/11)"
+@Serializable
+abstract class Routes(val route:String) {
+
+    @Serializable
+    object AuthFeature: Routes("auth-feature")
+    @Serializable
+    object TaskFeature: Routes("task-feature")
+    @Serializable
+    object Login:Routes("login")
+    @Serializable
+    object Register:Routes("register")
+    @Serializable
+    object TaskList:Routes("task_list")
+    @Serializable
+    object TaskCreate:Routes("task_create")
+    @Serializable
+    object TaskCamera:Routes("task_camera")
+
+    @Serializable
+    class TaskDetail(val id:Int):Routes("task_detail[$id]")
+
+    @Serializable
+    object Settings:Routes("settings")
+}
+```
+
+`MainNavigation.kt`, por partes:
+
+<Tabs items={['NavHost', 'Saltos', 'Grafos', 'Pantallas']}>
+  <Tab value="NavHost">
+
+```kotlin title="core/ui/navigation/MainNavigation.kt (27/11)"
+@Composable
+fun MainNavigation(
+    modifier: Modifier = Modifier
+) {
+    val navController = rememberNavController()
+    val startDestination: Routes = Routes.AuthFeature
+
+    NavHost(
+        modifier = modifier,
+        startDestination = startDestination,
+        navController = navController,
+    ) {
+
+        taskFeature(
+            toCreateTask = navController::toCreateTask,
+            toSettings = navController::toSettings,
+            back =  navController::back,
+            toCamera = navController::toCamera
+        )
+
+        settingsScreen(navController)
+
+        authFeature(navController)
+    }
+}
+```
+
+El `NavHost` se lee de un vistazo: tres bloques, sin ningún `composable` a la vista.
+
+  </Tab>
+  <Tab value="Saltos">
+
+```kotlin title="core/ui/navigation/MainNavigation.kt (27/11)"
+private fun NavHostController.toCreateTask() = this.navigate(Routes.TaskCreate)
+private fun NavHostController.toSettings() = this.navigate(Routes.Settings)
+private fun NavHostController.toCamera() = this.navigate(Routes.TaskCamera)
+private fun NavHostController.back() = this.popBackStack()
+```
+
+Cada salto es una **extensión privada** de `NavHostController`. `navController::toCamera` es una referencia enlazada a ese `navController` y encaja como `() -> Unit`.
+
+  </Tab>
+  <Tab value="Grafos">
+
+```kotlin title="core/ui/navigation/MainNavigation.kt (27/11)"
+private fun NavGraphBuilder.taskFeature(
+    toCreateTask:()->Unit,
+    toSettings:()->Unit,
+    back:()->Unit,
+    toCamera:()->Unit,
+) {
+    navigation<Routes.TaskFeature>(
+        startDestination = Routes.TaskList
+    ) {
+
+        taskListScreen(
+            toCreateTask = toCreateTask,
+            toSettings = toSettings,
+        )
+        taskDetailScreen()
+        taskCreateScreen(back = back,
+            camera = toCamera)
+        taskCameraScreen(back)
+    }
+}
+
+private fun NavGraphBuilder.authFeature(navController: NavHostController) {
+    navigation<Routes.AuthFeature>(
+        startDestination = Routes.Login
+    ) {
+        loginScreen(navController)
+        registerScreen()
+    }
+}
+```
+
+El grafo de tareas solo recibe callbacks. El de login y la función de ajustes siguen recibiendo el `navController`.
+
+  </Tab>
+  <Tab value="Pantallas">
+
+```kotlin title="core/ui/navigation/MainNavigation.kt (27/11)"
+private fun NavGraphBuilder.taskCameraScreen(
+    back:()->Unit,
+) {
+    composable<Routes.TaskCamera> {
+        TaskCameraScreen(onBack = back)
+    }
+}
+
+private fun NavGraphBuilder.taskDetailScreen() {
+    composable<Routes.TaskDetail> {
+        TaskDetailScreen()
+    }
+}
+
+private fun NavGraphBuilder.taskListScreen(
+    toCreateTask: () -> Unit,
+    toSettings:()->Unit,
+) {
+    composable<Routes.TaskList> {
+        TaskListScreen(
+            modifier = Modifier.fillMaxSize(),
+            toTaskCreate = toCreateTask,
+            onSettings = toSettings,
+        )
+    }
+}
+
+private fun NavGraphBuilder.taskCreateScreen(
+    back: () -> Unit,
+    camera: () -> Unit,
+) {
+    composable<Routes.TaskCreate> {
+        TaskCreateScreen(
+            onBack = back,
+            toCamera = camera,
+        )
+    }
+}
+
+private fun NavGraphBuilder.settingsScreen(navController: NavHostController) {
+    composable<Routes.Settings> {
+        SettingsScreen(
+            onBack = { navController.popBackStack() }
+        )
+    }
+}
+```
+
+Cada destino es una extensión privada de `NavGraphBuilder`, que es el `this` del bloque del `NavHost`. Por eso dentro se puede llamar a `composable` sin nada delante.
+
+  </Tab>
+</Tabs>
+
+<NoSeVio titulo="registerScreen() y el final de loginScreen()">
+  `registerScreen()` se llama, pero no se ve escrita. De `loginScreen(navController)` se ve hasta `popUpTo<Routes.AuthFeature> {`.
+</NoSeVio>
+
+<Mermaid
+  titulo="Grafos de ToDoOfflineFirst (27/11)"
+  chart={`flowchart TD
+    NH["NavHost<br/>startDestination = Routes.AuthFeature"] --> AF["AuthFeature<br/>startDestination = Login"]
+    NH --> TF["TaskFeature<br/>startDestination = TaskList"]
+    NH --> S["Settings"]
+    AF --> L["Login"]
+    AF --> R["Register"]
+    TF --> TL["TaskList"]
+    TF --> TD["TaskDetail"]
+    TF --> TC["TaskCreate"]
+    TF --> CA["TaskCamera"]`}
+/>
+
+### El error de `camera = toCamera`
+
+Al añadir la cámara se escribió `camera = toCamera` dentro de `taskFeature` cuando `toCamera` **aún no era un parámetro** de esa función:
+
+<Terminal titulo="Errores del IDE (27/11)">
+{`Function invocation 'toCamera()' expected.
+Candidate 'fun NavHostController.toCamera(): Unit' is inapplicable because of a receiver type mismatch.`}
+</Terminal>
+
+Lo único que se llamaba así era la función de extensión, y dentro de `taskFeature` el receptor es un `NavGraphBuilder`, no un `NavHostController`. Se arregló añadiendo el parámetro `toCamera` a `taskFeature` y pasándole `navController::toCamera` desde el `NavHost`. Qué hace esa pantalla está en [CameraX](/docs/2-dam/kotlin/multimedia/camerax).
+
 ## Pruébalo: la pila de navegación
 
-El `NavHostController` guarda una **pila** (*back stack*): cada `navigate` mete una pantalla encima y cada `popBackStack()` o botón atrás quita la de arriba. Prueba los dos montajes de clase: la ToDoApp del 09/10 y los grafos del 18/11.
+El `NavHostController` guarda una **pila** (*back stack*): cada `navigate` mete una pantalla encima y cada `popBackStack()` o botón atrás quita la de arriba. Prueba los dos montajes de clase: la ToDoApp del 09/10 y los grafos del 18/11 (estos ya no son los vigentes: `SettingsFeature` desapareció el 23/11).
 
 <PilaNavegacion />
 
@@ -479,8 +820,8 @@ Cosas que se ven en la demo:
 
 ## Lo que no se dio
 
-<NoDadoEnClase titulo="Barra inferior, popUpTo y login">
-  No salieron en clase la barra de navegación inferior (`NavigationBar`), `popUpTo` para limpiar la pila ni cómo hacer que el login no vuelva atrás. Están explicados en [Navegación del proyecto](/docs/2-dam/kotlin/para-el-proyecto/navegacion-del-proyecto).
+<NoDadoEnClase titulo="Barra inferior, saveState y launchSingleTop">
+  No salieron en clase la barra de navegación inferior (`NavigationBar`) ni las opciones `saveState`, `restoreState` y `launchSingleTop`. Están explicados en [Navegación del proyecto](/docs/2-dam/kotlin/para-el-proyecto/navegacion-del-proyecto).
 </NoDadoEnClase>
 
 ## Practica
@@ -502,7 +843,7 @@ composable<NoteDetail> { backStackEntry ->
 }`}
 />
 
-<Quiz titulo="Test: navegación" descripcion="8 preguntas">
+<Quiz titulo="Test: navegación" descripcion="11 preguntas">
   <Pregunta enunciado="¿Por qué `val controller by rememberNavController()` no compila?" explicacion="`by` necesita un objeto con `getValue` (un delegado). `NavHostController` no lo tiene, así que se escribe `val controller = rememberNavController()`.">
     <Opcion>Porque `rememberNavController()` solo se puede usar en la Activity</Opcion>
     <Opcion correcta>Porque `NavHostController` no tiene `getValue` y no sirve como delegado</Opcion>
@@ -536,6 +877,17 @@ composable<NoteDetail> { backStackEntry ->
     <Opcion correcta>Porque la lista envuelve el callback con el id (`{ toDetail(it.id) }`) y la tarjeta no necesita saberlo</Opcion>
     <Opcion>Porque en Kotlin no existen funciones con parámetros como tipo</Opcion>
   </Pregunta>
+  <Pregunta enunciado="¿Qué hace `popUpTo<Routes.AuthFeature>()` dentro de `navigate(Routes.TaskFeature) { ... }`?" explicacion="Antes de poner la pantalla nueva, saca de la pila lo que hay por encima de `AuthFeature` (el login). Sin `inclusive = true`, no pide quitar el propio grafo.">
+    <Opcion correcta>Saca de la pila lo que hay por encima de `AuthFeature` antes de navegar</Opcion>
+    <Opcion>Navega primero a `AuthFeature` y luego a `TaskFeature`</Opcion>
+    <Opcion>Cierra la sesión del usuario</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="En la versión del 27/11, ¿por qué `taskCameraScreen` puede llamar a `composable` sin nada delante?" explicacion="Es una extensión de `NavGraphBuilder`: dentro, `this` es un `NavGraphBuilder`, igual que en el bloque del `NavHost`, y `composable` se llama sobre él.">
+    <Opcion>Porque lleva `@Composable`</Opcion>
+    <Opcion correcta>Porque es una función de extensión de `NavGraphBuilder`</Opcion>
+    <Opcion>Porque recibe el `navController`</Opcion>
+  </Pregunta>
+  <Pregunta tipo="vf" enunciado="En la versión del 27/11, `Settings` está dentro del grafo `SettingsFeature`." respuesta={false} explicacion="Ese grafo era del 18/11 y desaparece el 23/11. `Settings` es un destino suelto del `NavHost` y los grafos son `AuthFeature` y `TaskFeature`." />
 </Quiz>
 
 <Flashcards titulo="Repaso: navegación">
@@ -546,6 +898,9 @@ composable<NoteDetail> { backStackEntry ->
   <Tarjeta frente="Leer un argumento">En el destino: `backStackEntry.toRoute<Ruta>()`. En el ViewModel: `savedStateHandle.toRoute<Ruta>()`.</Tarjeta>
   <Tarjeta frente="`navigate` y `popBackStack`">`navigate(ruta)` mete una pantalla en la pila. `popBackStack()` quita la de arriba.</Tarjeta>
   <Tarjeta frente="Grafo anidado">`navigation<Grafo>(startDestination = ...)` agrupa pantallas. Navegar al grafo abre su pantalla de inicio.</Tarjeta>
+  <Tarjeta frente="`popUpTo<Grafo>()`">En la lambda de `navigate`: saca de la pila lo que hay por encima de esa ruta. Con `inclusive = true`, también la ruta. En clase, para no volver al login.</Tarjeta>
+  <Tarjeta frente="Navegación troceada">Cada destino, una extensión privada de `NavGraphBuilder`; cada salto, una de `NavHostController` que se pasa como `navController::toCamera`.</Tarjeta>
+  <Tarjeta frente="Plugin de serialización">En el proyecto, con `version` y `apply false`; en `app`, sin ninguna de las dos cosas.</Tarjeta>
 </Flashcards>
 
 ## Ejercicios
@@ -660,6 +1015,8 @@ El destino del `NavHost` no lee el argumento: `toRoute` lo hace el ViewModel. `S
   <Termino nombre="toRoute()">Reconstruye la ruta (con sus argumentos) desde la entrada de la pila o desde el `SavedStateHandle`.</Termino>
   <Termino nombre="Pila de navegación">Las pantallas abiertas, una encima de otra. `navigate` mete y `popBackStack` saca.</Termino>
   <Termino nombre="Grafo anidado">Grupo de destinos con su propia pantalla de inicio, creado con `navigation<Grafo>`.</Termino>
+  <Termino nombre="popUpTo">Opción de `navigate` que quita pantallas de la pila hasta una ruta antes de poner la nueva.</Termino>
+  <Termino nombre="NavGraphBuilder">El receptor del bloque del `NavHost`. Sus extensiones permiten trocear la navegación.</Termino>
 </Glosario>
 
 <MarcarCompletado />

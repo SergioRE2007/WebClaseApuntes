@@ -1,0 +1,66 @@
+---
+title: "Permisos y cámara en Android"
+description: "Pedir permisos en ejecución con Accompanist, enseñar la imagen de la cámara con CameraX y hacer una foto guardándola con MediaStore. Clases del 27/11 y el 30/11."
+icon: Camera
+---
+
+Este bloque reúne lo que se dio en clase para usar la **cámara** desde una app con Compose: pedir el permiso al usuario, ver la imagen en directo y hacer la foto. Todo se hizo en la app de tareas **ToDoOfflineFirst**: en la pantalla de crear tarea hay un botón que abre una pantalla nueva con la cámara.
+
+<DeClase fecha="27/11, 30/11" proyecto="ToDoOfflineFirst" rama="login" />
+
+<Callout title="Cómo leer estas páginas">
+  Lo que se vio en clase lleva la fecha. Lo que **no** se dio va con la etiqueta **No dado en clase**. Las lecturas que no se veían bien llevan la marca **[dudoso]**, y lo que no se llegó a ver aparece como un hueco: no se ha rellenado con código inventado.
+</Callout>
+
+## Páginas, en orden de estudio
+
+<Cards>
+  <Card icon="ShieldCheck" title="Permisos en ejecución" href="/docs/2-dam/kotlin/multimedia/permisos" description="El manifest, Accompanist, un permiso, varios permisos y el botón que lleva a la cámara." />
+  <Card icon="Camera" title="CameraX: la vista previa" href="/docs/2-dam/kotlin/multimedia/camerax" description="Dependencias, Duplicate class found, el caso de uso Preview, bindCamera y el visor de Compose." />
+  <Card icon="ImageDown" title="Hacer la foto y guardarla" href="/docs/2-dam/kotlin/multimedia/tomar-foto" description="ImageCapture, takePhoto, ContentValues, MediaStore y comprobarlo en el Logcat." />
+</Cards>
+
+## Qué se dio y cuándo
+
+| Fecha | Qué se vio | Página |
+| --- | --- | --- |
+| 27/11 (08:39–09:01) | Accompanist, permiso de cámara y permisos de ubicación | [Permisos](/docs/2-dam/kotlin/multimedia/permisos) |
+| 27/11 (09:02–09:15) | Documentación de CameraX, dependencias y `Duplicate class found` | [CameraX](/docs/2-dam/kotlin/multimedia/camerax) |
+| 27/11 (09:15–09:28) | Ruta `TaskCamera` y navegación hasta la pantalla de la cámara | [Permisos](/docs/2-dam/kotlin/multimedia/permisos) y [Navegación](/docs/2-dam/kotlin/arquitectura/navegacion) |
+| 27/11 (09:35–10:20) | `CameraViewModel`, `Preview`, `bindCamera`, visor, `ImageCapture` y el botón (sin acción todavía) | [CameraX](/docs/2-dam/kotlin/multimedia/camerax) |
+| 30/11 | `takePhoto()`, `ContentValues`, `MediaStore`, el callback y el `try`/`catch` | [Hacer la foto](/docs/2-dam/kotlin/multimedia/tomar-foto) |
+
+## La idea de todo el bloque
+
+<Mermaid
+  titulo="De la pantalla de crear tarea a la foto guardada"
+  chart={`flowchart TD
+    A["TaskCreateScreen: botón de la cámara"] --> B{"¿status.isGranted?"}
+    B -- "No" --> C["launchPermissionRequest()"]
+    C --> D["Diálogo del sistema"]
+    D --> A
+    B -- "Sí" --> E["toCamera(): TaskCameraScreen"]
+    E --> F["bindCamera(lifecycleOwner)"]
+    F --> G["CameraXViewfinder: imagen en directo"]
+    G --> H["Botón: takePhoto()"]
+    H --> I["MediaStore guarda el JPEG"]`}
+/>
+
+## Versiones de clase
+
+No las cambies aunque haya otras más nuevas.
+
+| Librería | Artefacto | Versión |
+| --- | --- | --- |
+| Accompanist Permissions | `com.google.accompanist:accompanist-permissions` | 0.37.3 |
+| CameraX | `androidx.camera:camera-camera2`, `camera-lifecycle`, `camera-view`, `camera-compose` y `camera-extensions` | 1.7.0 |
+| Visor suelto de CameraX | `androidx.camera:camera-viewfinder-compose` | 1.0.0-alpha02, **comentada**: da clases duplicadas |
+
+## Lo que no se vio
+
+- Qué se hace con la foto **después** de guardarla: ni asociarla a la tarea, ni enseñarla, ni volver atrás. Solo consta el mensaje del Logcat.
+- **Usar** la ubicación: solo se pide el permiso.
+- `shouldShowRationale` y `CameraController` salen en la documentación, pero no en el código de clase.
+- Image analysis y Video capture se nombran en la documentación. Grabar vídeo no se ha dado.
+
+<MarcarCompletado />

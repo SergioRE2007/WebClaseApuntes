@@ -6,10 +6,10 @@ icon: RefreshCw
 
 import { SimuladorOfflineFirst } from '@/components/temas/para-el-proyecto-android/simulador-offline-first';
 
-Es la idea que se empezó el 09/11 y el 16/11 y no se llegó a ver entera: **la pantalla solo lee de Room** y la red solo sirve para **rellenar Room**. Si no hay internet, la app enseña lo último que guardó en vez de quedarse vacía o cerrarse. A esto se le llama *offline first*.
+Es la idea que se empezó el 09/11 (en memoria), pasó a Room el 16/11 y se quedó sin carga inicial: **la pantalla solo lee de Room** y la red solo sirve para **rellenar Room**. Si no hay internet, la app enseña lo último que guardó en vez de quedarse vacía o cerrarse. A esto se le llama *offline first*.
 
 <Callout type="idea" title="Lo que vas a aprender">
-  - Qué se hizo en clase y qué piezas no se llegaron a ver.
+  - Qué se hizo en clase y qué piezas faltan.
   - Un repositorio que expone un `Flow` de Room y un `refresh()` que copia de la API a Room.
   - Un ViewModel que junta los datos y el error con `combine` y rellena el estado `Error`.
   - Por qué se captura `IOException` y no `Exception`.
@@ -17,7 +17,7 @@ Es la idea que se empezó el 09/11 y el 16/11 y no se llegó a ver entera: **la 
 
 ## Lo que se vio en clase
 
-<DeClase fecha="09/11" proyecto="PokeApp2627" nota="y el 16/11, un fragmento de 3 minutos ya con Room" />
+<DeClase fecha="09/11, 16/11" proyecto="PokeApp2627" nota="el 16/11, ya con Room" />
 
 El 09/11, en la PokeApp, el repositorio pasó a recibir **dos DataSource**: el remoto (Retrofit) y uno local, primero en memoria (`PokemonInMemoryDataSource`). El local es la **fuente de verdad** y `refresh()` copia del remoto al local. El ViewModel ya no usa `MutableStateFlow` + `init`: construye su estado con `map` + `stateIn` sobre el `Flow` del repositorio.
 
@@ -30,24 +30,55 @@ Cómo se intentó hacer la carga inicial en el `init` del repositorio:
 - `runBlocking` funcionaba, pero **bloquea el hilo** hasta que responde la red. Se usó como solución provisional.
 - Se explicó por qué no usar `GlobalScope`: no está ligado a ningún ciclo de vida.
 
-El 16/11 se vio la misma app ya con Room (`PokemonLocalDBDatasource`, `PokemonDao`, `PokemonEntity`) y el **Database Inspector** (View → Tool Windows → App Inspection) con la tabla `pokemon` llena. El `init { runBlocking { refresh() } }` aparece **comentado**. El `runBlocking` del repositorio es una de las [prácticas raras](/docs/2-dam/kotlin/para-el-proyecto/practicas-raras) que no conviene copiar.
+El **16/11** la misma app pasó a Room:
+
+```kotlin title="PokemonLocalDBDatasource.kt (16/11)"
+class PokemonLocalDBDatasource @Inject constructor(
+    private val dao: PokemonDao,
+): PokemonLocalDataSource {
+    override val pokemons: Flow<List<Pokemon>>
+    = dao.observeAll()
+        .map(List<PokemonEntity>::toModel)
+
+    override fun observePokemon(id: Int): Flow<Pokemon?> {
+        return dao.observeOneById(id.toLong()).map(PokemonEntity::toModel)
+    }
+
+    override suspend fun save(pokemons: List<Pokemon>) {
+        val entities = pokemons.toEntity()
+        dao.create(entities)
+    }
+}
+```
+
+- El DAO tiene consultas que devuelven `Flow` (sin `suspend`), y los mapeos van en funciones de extensión, por objeto y por lista.
+- Cambiar de memoria a Room fue cambiar **un tipo** en un `@Binds`: `bindPokemonLocalDataSource(ds: PokemonLocalDBDatasource)`. Ni el repositorio ni la pantalla se tocan.
+- La primera ejecución funcionó. En la segunda **la app se cerró** al arrancar, y se comentó el `init { runBlocking { refresh() } }`. Vuelve a funcionar, con los 20 Pokémon que ya estaban en la tabla, pero **nadie llama a `refresh()`**: en una instalación limpia la lista saldría vacía.
+- Se miró la tabla `pokemon` en el **Database Inspector** (View → Tool Windows → App Inspection).
+
+El `runBlocking` del repositorio es una de las [prácticas raras](/docs/2-dam/kotlin/para-el-proyecto/practicas-raras) que no conviene copiar.
 
 Notas sobre el código de clase:
 
-- <Dudoso nota="Se usa en el repositorio, pero en las capturas no sale declarado ni en el LocalDataSource ni en la interfaz del repositorio.">`observePokemon(id)`</Dudoso> no se ve implementado ni en el LocalDataSource ni en la interfaz del repositorio: tal como está, el fragmento no compila.
+- `observePokemon(id)` se añade a la interfaz `PokemonRepository` el 09/11 (a medio escribir), y el 16/11 se ve implementado en la fuente en memoria y en la de Room. Solo <Dudoso nota="No se ve: se deduce de los override.">su declaración en `PokemonLocalDataSource`</Dudoso> no se llega a leer.
+- La excepción del cierre del 16/11 no se lee. Que fuera por <Dudoso nota="Es una deducción: con la tabla vacía funciona y al comentar el init también.">clave primaria repetida</Dudoso> (un `@Insert` de filas que ya estaban) es lo que encaja.
+- `observeOneById` devuelve `Flow<PokemonEntity>`, sin `?`, aunque la capa de arriba promete `Flow<Pokemon?>`. En tu proyecto, ponlo nulable.
 - No se ve la explicación del profesor de por qué `CoroutineScope(Dispatchers.IO).launch` dejaba la pantalla en blanco. <Dudoso nota="Es una deducción de quien hizo los apuntes, no una explicación de clase.">Probablemente es porque `flow { emit(_pokemons) }` emite una sola vez</Dudoso>: si la pantalla lo lee antes de que llegue la red, recibe la lista vacía y no se entera de los cambios.
 
 <NoSeVio titulo="Lo que falta para cerrar el patrón">
-  - Desde dónde se llama a `refresh()` cuando el `runBlocking` queda comentado (16/11).
-  - `observePokemon(id)` en el LocalDataSource y en la interfaz del repositorio (09/11).
-  - Cómo se rellena el estado `Error` de las pantallas.
+  - El sitio definitivo desde el que se llamará a `refresh()`: el 16/11, desde ninguno.
+  - El `@Provides` del `PokemonDao` (el de ToDoOfflineFirst sí se ve) y si el <Dudoso nota="Se lee una vez así, con los paréntesis vacíos.">`@Insert()`</Dudoso> acabó con una estrategia de conflicto.
+  - Cómo se rellena el estado `Error` de una lista. En el login del 23/11 sí se ve cómo se rellena uno, a partir de `result.exceptionOrNull()`.
   - `readAllPokemon()` y `readPokemonById()` leyendo de Room: el 16/11 siguen leyendo de la API.
 </NoSeVio>
 
 ## El patrón completo <NoDadoEnClase inline />
 
 <NoDadoEnClase>
-  Esto no se llegó a ver en clase. Es la forma estándar de cerrar lo que se empezó el 09/11 y el 16/11, con la tienda de ejemplo (categorías y productos) y Room 3.
+  Es la forma estándar de cerrar lo que se empezó el 09/11 y el 16/11, con la tienda de ejemplo (categorías y productos) y Room 3.
+
+  - **De clase:** el `Flow` del DAO, los mapeos `toModel`/`toEntity`, el `@Binds`, `map` + `stateIn`, la base con `@Singleton` (16/11) y lanzar corrutinas en el `init` del ViewModel (23/11 y 25/11).
+  - **No dado:** `@Upsert`, llamar a `refresh()` desde el ViewModel con `try`/`catch`, y juntar los datos y el error con `combine`.
 </NoDadoEnClase>
 
 Primero, el viaje de los datos. Dale a Reproducir:
@@ -382,7 +413,7 @@ class ProductoDetalleViewModel @Inject constructor(
 }
 ```
 
-  `it?.toModel()` solo llama a `toModel()` si `it` no es `null`; si lo es, el resultado es `null`. Esta es justo la pieza `observePokemon(id)` que en clase no se llegó a ver.
+  `it?.toModel()` solo llama a `toModel()` si `it` no es `null`; si lo es, el resultado es `null`. Es la misma pieza que el `observePokemon(id)` del 16/11, pero con la consulta nulable.
 
   </Solucion>
 </Ejercicio>

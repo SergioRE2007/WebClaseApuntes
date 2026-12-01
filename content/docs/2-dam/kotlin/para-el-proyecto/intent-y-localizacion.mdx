@@ -99,7 +99,7 @@ fun BotonesContacto(
     `LocalContext.current` te da el `Context` dentro de un composable. Hace falta para `startActivity`.
   </Paso>
   <Paso lineas="19-21" titulo="Llamar">
-    `ACTION_DIAL` con una URI `tel:`. Abre el marcador con el número escrito; el usuario pulsa llamar. Por eso no necesita el permiso `CALL_PHONE`.
+    `ACTION_DIAL` con una URI `tel:`. Abre el marcador con el número escrito; el usuario pulsa llamar. Por eso no necesita el permiso `CALL_PHONE`, que habría que pedir con la app en marcha, como el de la cámara en [Permisos en ejecución](/docs/2-dam/kotlin/multimedia/permisos).
   </Paso>
   <Paso lineas="23-26" titulo="Cómo llegar">
     `ACTION_VIEW` con una URI `geo:`. `Uri.encode(direccion)` cambia los espacios y las comas para que la dirección vaya bien dentro de la URI.
@@ -135,7 +135,8 @@ Text(stringResource(id = R.string.splitLabel, splitResult))
 
 Solo se nombró: no se explicó cómo se crean las carpetas ni cómo se prueba.
 
-- El 18/11 se leyó en una captura <Dudoso nota="Así no compila: `stringResource` recibe un id `R.string.x`. Seguramente era `stringResource(R.string.create_task)` o una pista del IDE.">`stringResource("Create task")`</Dudoso>.
+- El 18/11 y el 27/11 se ven en pantalla cosas como `stringResource("Create task")` o `stringResource("Save")`. No están escritas así: Android Studio **pliega** el `R.string.x` y enseña su texto. <Dudoso nota="Con el plegado no se lee.">El nombre de cada recurso</Dudoso> no se ve.
+- El 27/11, al lado de textos con `stringResource`, hay uno escrito a mano: `Text("Attach photo from camera")`. Ese no se traduce: para el requisito, todos los textos van en `strings.xml`.
 
 ### Cómo funciona <NoDadoEnClase inline />
 

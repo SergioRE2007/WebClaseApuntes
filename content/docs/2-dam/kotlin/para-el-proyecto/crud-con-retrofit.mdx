@@ -4,7 +4,7 @@ description: El CRUD completo contra tu API con Retrofit 3 y Gson, DTO para reci
 icon: Send
 ---
 
-Los requisitos piden **dos CRUD completos** contra tu API. En clase solo hubo `@GET`. El resto se escribe igual, con una anotación por verbo HTTP y `@Body` para mandar un objeto como JSON.
+Los requisitos piden **dos CRUD completos** contra tu API. En clase salieron `@GET` (26/10), `@POST` con `@Body` (23/11) y `@Query` (25/11). Faltan `@PUT` y `@DELETE`, que se escriben igual: una anotación por verbo HTTP.
 
 <Callout type="idea" title="Lo que vas a aprender">
   - Las anotaciones de Retrofit para cada verbo y para los parámetros.
@@ -15,6 +15,8 @@ Los requisitos piden **dos CRUD completos** contra tu API. En clase solo hubo `@
 
 ## Lo que se vio en clase
 
+### Leer: `@GET` y `@Path`
+
 <DeClase fecha="26/10" proyecto="PokeApp2627" nota="versión del 09/11" />
 
 Una interfaz con funciones `suspend` que devuelven `Response<T>`, `@GET` con `@Path`, y DTO con `@SerializedName` para los nombres que no coinciden con el JSON:
@@ -24,9 +26,9 @@ interface PokeApi {
     @GET("pokemon")
     suspend fun readAllPokemon(): Response<PokemonListResult>
     @GET("pokemon/{name}")
-    suspend fun readPokemonByName(@Path(value = "name") name: String): Response<PokemonResult>
+    suspend fun readPokemonByName(@Path("name") name: String): Response<PokemonResult>
     @GET("pokemon/{id}")
-    suspend fun readPokemonById(@Path(value = "id") id: Int): Response<PokemonResult>
+    suspend fun readPokemonById(@Path("id") id: Int): Response<PokemonResult>
 }
 
 data class PokemonResult(val id: Int, val name: String, val sprites: PokemonSprites?)
@@ -41,10 +43,54 @@ data class PokemonListItemResult(val name: String, val url: String)
 
 Lo de clase lo tienes en [Retrofit 3 con Gson: la capa remota](/docs/2-dam/kotlin/datos/retrofit).
 
+### Mandar datos: `@POST`, `@Body` y `@Query`
+
+<DeClase fecha="23/11, 25/11" proyecto="ToDoOfflineFirst" rama="login" />
+
+El login se hizo contra una API propia de clase. La función de login manda un objeto en el cuerpo y la de búsqueda, dos parámetros en la URL:
+
+```kotlin title="SocietyAuthApi.kt y sus DTO (25/11, sin PlaceResponse)"
+interface SocietyAuthApi {
+
+    @POST("api/v1/auth/acceso")
+    suspend fun login(@Body loginBody: SocietyLoginBody): Response<SocietyLoginResponse>
+
+    @GET("api/v1/places/search")
+    suspend fun search(
+        @Query("q") query: String = "Sobrino de Botín Madrid",
+        @Query("pageToken") pageToken: String? = null
+    ):Response<SearchResponse>
+}
+
+data class SocietyLoginBody(
+    val email:String,
+    val contrasena:String,
+    val terminosVersion:String =  "2026-11",
+)
+
+data class SocietyLoginResponse(
+    val accessToken:String,
+    val refreshToke:String,
+    val expiraEn:Long,
+)
+
+data class SearchResponse(
+    val resultados: List<PlaceResponse>?,
+    val nextPageToken: String?
+)
+```
+
+- `@POST` con `@Body`: Gson convierte `SocietyLoginBody` en el JSON que se manda. Ya hay un DTO para mandar y otro para recibir.
+- Las propiedades del DTO se llaman como las del JSON (`contrasena`, `expiraEn`). `refreshToke` está escrito así, sin la `n` final: si el JSON dice `refreshToken`, Gson no lo rellena y se queda a `null` aunque el tipo sea `String`. No se notó porque no se usa.
+- `@Query` con valores por defecto: se puede llamar a `search()` sin argumentos.
+- La llamada está en `SocietyRemoteDatasource`: mira `isSuccessful` y, si es `true`, coge `response.body()!!.accessToken`. No captura `IOException` y trata cualquier fallo como credenciales malas ([Prácticas raras](/docs/2-dam/kotlin/para-el-proyecto/practicas-raras)).
+
+Está entero en [OkHttp y el token](/docs/2-dam/kotlin/datos/okhttp-y-token).
+
 ## El CRUD completo <NoDadoEnClase inline />
 
 <NoDadoEnClase>
-  En clase solo se usó `@GET`. `POST`, `PUT`, `DELETE`, `@Body` y `@Query` de Retrofit no salieron.
+  `@PUT`, `@DELETE`, `Response<Unit>`, el DTO genérico del listado paginado y dejar Room al día después de cada cambio no han salido en clase. `@POST`, `@Body` y `@Query` sí, pero para un login y una búsqueda, no para un CRUD.
 </NoDadoEnClase>
 
 ### Los DTO
@@ -160,7 +206,7 @@ Es la misma idea que el `Omit<Post, 'id'>` de TypeScript que se usa en Angular.
 }`}
 >
   <Paso lineas="2-7" titulo="Listar con parámetros">
-    `@Query("q")` añade `?q=...` a la URL. Si el valor es `null`, Retrofit no lo pone. Con los valores por defecto, `getProductos()` pide `api/productos?page=1&limit=50`.
+    `@Query("q")` añade `?q=...` a la URL. Si el valor es `null`, Retrofit no lo pone. Es lo mismo que el `search()` de clase (25/11). Con los valores por defecto, `getProductos()` pide `api/productos?page=1&limit=50`.
   </Paso>
   <Paso lineas="7" titulo="El tipo tiene que cuadrar con el JSON">
     El backend devuelve un objeto con `items`, no una lista. Si pusieras `Response<List<ProductoDto>>`, Gson fallaría con `Expected BEGIN_ARRAY but was BEGIN_OBJECT`.
@@ -169,13 +215,13 @@ Es la misma idea que el `Omit<Post, 'id'>` de TypeScript que se usa en Angular.
     `@Path("id")` cambia `{id}` en la ruta por el valor del parámetro, como en clase.
   </Paso>
   <Paso lineas="12-13" titulo="Crear">
-    `@POST` con `@Body`: Gson convierte el objeto en el JSON del cuerpo. La API devuelve el producto creado, ya con su `id`.
+    `@POST` con `@Body`, como en el login de clase (23/11): Gson convierte el objeto en el JSON del cuerpo. La API devuelve el producto creado, ya con su `id`.
   </Paso>
   <Paso lineas="15-19" titulo="Editar">
-    `@PUT` lleva las dos cosas: el `id` en la ruta y los datos nuevos en el cuerpo.
+    `@PUT` (no dado en clase) lleva las dos cosas: el `id` en la ruta y los datos nuevos en el cuerpo.
   </Paso>
   <Paso lineas="21-22" titulo="Borrar">
-    `Response<Unit>` para cuando la API no devuelve nada (un `204 No Content` al borrar).
+    `@DELETE` (no dado en clase) con `Response<Unit>`, para cuando la API no devuelve nada (un `204 No Content` al borrar).
   </Paso>
 </Recorrido>
 
@@ -287,6 +333,12 @@ suspend fun actualizarCategoria(
     <Opcion>`@Query`</Opcion>
     <Opcion correcta>`@Body`</Opcion>
     <Opcion>`@Path`</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="¿Cuáles de estas anotaciones de Retrofit se usaron en clase?" explicacion="`@POST` con `@Body` en el login (23/11) y `@Query` en `search()` (25/11). `@PUT` y `@DELETE` no han salido.">
+    <Opcion correcta>`@POST` y `@Body`</Opcion>
+    <Opcion correcta>`@Query`</Opcion>
+    <Opcion>`@PUT`</Opcion>
+    <Opcion>`@DELETE`</Opcion>
   </Pregunta>
   <Pregunta tipo="vf" enunciado='Si un parámetro con `@Query("q")` vale `null`, Retrofit no añade `?q=` a la URL.' respuesta={true} explicacion="Los parámetros `@Query` nulos se omiten. Por eso `q: String? = null` sirve para una búsqueda opcional." />
   <Pregunta enunciado="¿Por qué `NuevoProductoDto` no tiene `id`?" explicacion="Lo que mandas al crear no tiene id: lo pone la base de datos y la API lo devuelve en la respuesta.">

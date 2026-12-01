@@ -1,0 +1,944 @@
+---
+title: "OkHttp y el token: POST, @Query e interceptores"
+description: "El login contra una API propia en ToDoOfflineFirst: @POST con @Body, @Query, un interceptor de OkHttp que añade Authorization Bearer, el ciclo de dependencias de Hilt y dagger.Lazy, y cómo depurar la petición."
+icon: KeyRound
+---
+
+Con PokeAPI solo hacía falta **leer**, y sin identificarse. Una API propia pide más: mandar el correo y la contraseña en el cuerpo de un `POST`, recibir un **token** y enseñarlo en las peticiones siguientes. El 23/11 se hizo el login contra la API y el 25/11 se mandó el token con un **interceptor de OkHttp**. Por el camino salió un ciclo de dependencias de Hilt, que se rompió con `dagger.Lazy`.
+
+<DeClase fecha="23/11, 25/11" proyecto="ToDoOfflineFirst" rama="login" />
+
+<Callout type="idea" title="Lo que vas a aprender">
+  - Mandar un JSON con `@POST` y `@Body`, y parámetros `?clave=valor` con `@Query`.
+  - Pasarle a Retrofit un `OkHttpClient` con un interceptor.
+  - Añadir la cabecera `Authorization: Bearer <token>` sin perderla por el camino.
+  - Leer el error `[Dagger/DependencyCycle]` y romper el ciclo con `dagger.Lazy`.
+  - Depurar una petición por dentro.
+</Callout>
+
+Antes conviene tener claro [Retrofit](/docs/2-dam/kotlin/datos/retrofit). El formulario, el `LoginViewModel` y `Flow<Result<User>>` están en [Login y sesión](/docs/2-dam/kotlin/arquitectura/login-y-sesion); aquí solo interesa la red.
+
+La URL de la API que se usó en clase está sustituida por `https://api-de-clase.example/`. El resto del código es el de clase.
+
+## El recorrido completo
+
+<Flujo
+  titulo="Del login a la petición con token"
+  nodos={["Datasource", "Retrofit", "Interceptor", "API"]}
+>
+  <Mensaje de="Datasource" a="Retrofit" titulo="api.get().login(body)">
+    `SocietyRemoteDatasource` llama a la función con `@POST`. Gson convierte `SocietyLoginBody` en JSON.
+  </Mensaje>
+  <Mensaje de="Retrofit" a="Interceptor" titulo="chain.request()">
+    Retrofit usa OkHttp por debajo, y cada petición pasa por el interceptor. Todavía no hay usuario.
+  </Mensaje>
+  <Mensaje de="Interceptor" a="API" titulo="POST api/v1/auth/acceso">
+    La petición sale tal cual, sin cabecera.
+  </Mensaje>
+  <Mensaje de="API" a="Datasource" tipo="respuesta" titulo="200 OK + accessToken">
+    El datasource guarda `User(email, token)` en su `MutableStateFlow<Result<User>>`.
+  </Mensaje>
+  <Mensaje de="Datasource" a="Interceptor" titulo="remote.user">
+    Una corrutina de `NetworkModule` recoge ese `Flow` y guarda el último usuario en una variable que lee el interceptor.
+  </Mensaje>
+  <Mensaje de="Datasource" a="Retrofit" titulo="api.get().search()">
+    Otra petición, con `@GET` y `@Query`.
+  </Mensaje>
+  <Mensaje de="Retrofit" a="Interceptor" titulo="chain.request()">
+    Ahora `user` no es `null`: el interceptor copia la petición y le añade la cabecera.
+  </Mensaje>
+  <Mensaje de="Interceptor" a="API" titulo="GET api/v1/places/search">
+    Sale con `Authorization: Bearer <token>`.
+  </Mensaje>
+  <Mensaje de="API" a="Datasource" tipo="respuesta" titulo="200 OK + SearchResponse">
+    Gson convierte el JSON y el datasource recibe un `Response<SearchResponse>`.
+  </Mensaje>
+</Flujo>
+
+## 1. `@POST` con `@Body`
+
+<DeClase fecha="23/11" proyecto="ToDoOfflineFirst" />
+
+```kotlin title="features/auth/data/remote/SocietyAuthApi.kt (parte del login, versión del 25/11)"
+interface SocietyAuthApi {
+
+    @POST("api/v1/auth/acceso")
+    suspend fun login(@Body loginBody: SocietyLoginBody): Response<SocietyLoginResponse>
+}
+
+data class SocietyLoginBody(
+    val email:String,
+    val contrasena:String,
+    val terminosVersion:String =  "2026-11",
+)
+
+data class SocietyLoginResponse(
+    val accessToken:String,
+    val refreshToke:String,
+    val expiraEn:Long,
+)
+```
+
+- **`@POST("...")`** indica el verbo y la ruta. La ruta se escribió primero como `api/auth/access`, luego `api/v1/auth/access` y quedó en **`api/v1/auth/acceso`**: tiene que ser exactamente la de la API.
+- **`@Body`** manda el objeto en el cuerpo. Gson lo convierte en JSON con **los nombres de las propiedades** como claves: `email`, `contrasena` y `terminosVersion`.
+- El cuerpo y la respuesta son dos `data class` distintas: lo que mandas y lo que recibes.
+
+Esto es lo que viaja (valores de ejemplo):
+
+```json title="POST api/v1/auth/acceso"
+{
+  "email": "alumno@example.com",
+  "contrasena": "********",
+  "terminosVersion": "2026-11"
+}
+```
+
+<NoSeVio titulo="El cambio de terminosVersion">
+  A las 14:42:00 del 23/11 `terminosVersion` no tenía valor por defecto y la llamada a `SocietyLoginBody(` daba error. Doce segundos después el error ya no está, pero no se ve qué se cambió. El valor `"2026-11"` se lee el 25/11.
+</NoSeVio>
+
+<Comparar titulo="El nombre del campo tiene que coincidir con el JSON">
+  <Lado tipo="evitar">
+
+```kotlin
+data class SocietyLoginResponse(
+    val accessToken:String,
+    val refreshToke:String,
+    val expiraEn:Long,
+)
+```
+
+A `refreshToke` le falta la `n`. Si el JSON trae `refreshToken`, Gson no lo encuentra y deja la propiedad en `null`, aunque el tipo sea `String`. En clase no se nota porque ese campo no se usa.
+
+  </Lado>
+  <Lado tipo="bien">
+
+<NoDadoEnClase inline />
+
+```kotlin
+data class SocietyLoginResponse(
+    val accessToken: String,
+    val refreshToken: String,
+    val expiraEn: Long,
+)
+```
+
+El nombre de la propiedad es el del JSON. Si quieres otro, ponle `@SerializedName` con la clave del JSON.
+
+  </Lado>
+</Comparar>
+
+### Una API repartida en interfaces
+
+Cada *feature* declara su trozo de la API y `SocietyApi` **hereda** de todos. Retrofit solo tiene que crear `SocietyApi`:
+
+```kotlin title="core/remote/SocietyApi.kt"
+interface SocietyApi: SocietyAuthApi {
+}
+```
+
+### El `NetworkModule` del 23/11
+
+```kotlin title="core/di/NetworkModule.kt (23/11)"
+import retrofit2.create
+
+@Module
+@InstallIn(SingletonComponent::class)
+class NetworkModule {
+
+    @Provides
+    @Singleton
+    fun provideRetrofit(): Retrofit {
+        return Retrofit.Builder()
+            .addConverterFactory(GsonConverterFactory.create())
+            .baseUrl("https://api-de-clase.example/")
+            .build()
+    }
+
+    @Provides
+    @Singleton
+    fun provideSociteyApi(r: Retrofit): SocietyApi {
+        return r.create<SocietyApi>()
+    }
+}
+```
+
+- A diferencia de la PokeApp, hay **un `@Provides` por cosa**: uno para `Retrofit` y otro para la API, que recibe el `Retrofit` por parámetro.
+- `r.create<SocietyApi>()` es una función de extensión con genérico (`import retrofit2.create`). Hace lo mismo que `create(SocietyApi::class.java)`.
+- La `baseUrl` acaba en `/` y las rutas no empiezan por `/`.
+- La errata `provideSociteyApi` es del código; el 25/11 ya se llama `provideSocietyApi`.
+
+### El datasource
+
+El 23/11 la clase se llamaba `SocietyDatasource` y recibía `SocietyApi` directamente:
+
+<Recorrido
+  titulo="SocietyDatasource.kt (23/11)"
+  lenguaje="kotlin"
+  codigo={`class SocietyDatasource @Inject constructor(
+    private val api: SocietyApi
+): AuthDatasource {
+    private val _user: MutableStateFlow<Result<User>> =
+        MutableStateFlow<Result<User>>(Result.failure(UserIsNotLoggedInException()))
+    override val user: Flow<Result<User>> = _user.asStateFlow()
+
+    override suspend fun login(email: String, password: String) {
+        val response = api.login(SocietyLoginBody(
+            email = email,
+            contrasena = password,
+        ))
+
+        if (response.isSuccessful) {
+            _user.value = Result.success(
+                User(
+                    email = email,
+                    token = response.body()!!.accessToken
+                )
+            )
+        }
+        else {
+            _user.value = Result.failure(CredentialsNotValidException())
+        }
+    }
+
+    override suspend fun logout() {
+        TODO("Not yet implemented")
+    }
+}`}
+>
+  <Paso lineas="4-6" titulo="Nadie ha entrado">
+    El usuario es un flujo de `Result<User>`. Empieza en un fallo: `UserIsNotLoggedInException`.
+  </Paso>
+  <Paso lineas="9-12" titulo="El POST">
+    Se construye el cuerpo con argumentos con nombre. `terminosVersion` no se pasa: el 25/11 se ve que tiene valor por defecto.
+  </Paso>
+  <Paso lineas="14-21" titulo="Si va bien, se guarda el token">
+    El `accessToken` de la respuesta acaba en `User(email, token)`. Solo está en memoria: si se cierra la app, se pierde.
+  </Paso>
+  <Paso lineas="22-24" titulo="Si va mal">
+    Cualquier respuesta que no sea 2xx se trata como credenciales incorrectas, también un 500.
+  </Paso>
+  <Paso lineas="27-29" titulo="logout sin hacer">
+    `TODO()` compila, pero lanza `NotImplementedError` si alguien la llama.
+  </Paso>
+</Recorrido>
+
+Para pasar de Firebase a la API **solo se toca el `@Binds`** de `AuthModule`. Está en [Login y sesión](/docs/2-dam/kotlin/arquitectura/login-y-sesion) y la versión de Firebase en [Firebase Auth](/docs/2-dam/kotlin/arquitectura/firebase-auth).
+
+<Comparar titulo="Los fallos del login">
+  <Lado tipo="evitar">
+
+```kotlin
+override suspend fun login(email: String, password: String) {
+    val response = api.login(SocietyLoginBody(
+        email = email,
+        contrasena = password,
+    ))
+    if (response.isSuccessful) {
+        _user.value = Result.success(
+            User(email = email, token = response.body()!!.accessToken)
+        )
+    } else {
+        _user.value = Result.failure(CredentialsNotValidException())
+    }
+}
+```
+
+Sin conexión, Retrofit lanza `IOException`, nadie la captura y la app se cae. Y un 500 del servidor se cuenta como "contraseña incorrecta".
+
+  </Lado>
+  <Lado tipo="bien">
+
+<NoDadoEnClase inline />
+
+```kotlin
+override suspend fun login(email: String, password: String) {
+    _user.value = try {
+        val response = api.login(SocietyLoginBody(
+            email = email,
+            contrasena = password,
+        ))
+        val body = response.body()
+        when {
+            response.isSuccessful && body != null ->
+                Result.success(User(email = email, token = body.accessToken))
+            response.code() == 401 ->
+                Result.failure(CredentialsNotValidException())
+            else ->
+                Result.failure(IOException("La API respondió ${response.code()}"))
+        }
+    } catch (e: IOException) {
+        Result.failure(e)
+    }
+}
+```
+
+Cada fallo se distingue y la app no se cae. Para que el usuario lo vea, el `LoginViewModel` también tiene que tratar esos otros fallos: el de clase solo pasa a `Error` con `CredentialsNotValidException`. El 401 es lo habitual para unas credenciales malas, pero mira qué código usa tu API.
+
+  </Lado>
+</Comparar>
+
+## 2. Un cliente de OkHttp con un interceptor
+
+<DeClase fecha="25/11" proyecto="ToDoOfflineFirst" />
+
+Retrofit no hace las peticiones él mismo: usa **OkHttp**. Si le pasas un `OkHttpClient` tuyo con `.client(client)`, puedes meter un **interceptor**: una función por la que pasa cada petición antes de salir.
+
+El 25/11 las clases ya tienen otro nombre:
+
+| 23/11 | 25/11 |
+| --- | --- |
+| `AuthDatasource` | `AuthRemoteDatasource` |
+| `SocietyDatasource` | `SocietyRemoteDatasource` |
+| `AuthFirebase` | `AuthRemoteFirebase` |
+| `AuthFakeLogin` | `AuthRemoteFakeLogin` |
+
+Hay además un `AuthLocalDatasource`. Al empezar la clase, el login se quedaba con el círculo de carga porque en `AuthRepositoryImpl` el `user` apuntaba a `local.user`; se cambió a `remote.user`.
+
+### El interceptor, paso a paso
+
+<Steps>
+  <Step>
+
+#### Que Retrofit use nuestro cliente
+
+`provideRetrofit` recibe un `OkHttpClient` y lo usa:
+
+```kotlin
+@Provides
+@Singleton
+fun provideRetrofit(client: OkHttpClient): Retrofit {
+    return Retrofit.Builder()
+        .addConverterFactory(GsonConverterFactory.create())
+        .baseUrl("https://api-de-clase.example/")
+        .client(client)
+        .build()
+}
+```
+
+  </Step>
+  <Step>
+
+#### Un interceptor que solo deja pasar
+
+```kotlin
+@Provides
+@Singleton
+fun provideHttpClient(): OkHttpClient {
+    return OkHttpClient.Builder().addInterceptor {
+        it.proceed(it.request())
+    }.build()
+}
+```
+
+`request()` es la petición que se va a mandar y `proceed(...)` la manda y devuelve la respuesta, que es lo que tiene que devolver la lambda. Primero se escribió `return it.proceed(...)`, que da error: en una lambda, **lo que se devuelve es la última expresión**, sin `return`. Con un punto de ruptura ahí se comprobó que la petición del login pasa por el interceptor.
+
+  </Step>
+  <Step>
+
+#### Traer el usuario
+
+`provideHttpClient` pasa a recibir `remote: AuthRemoteDatasource` y una corrutina recoge `remote.user`:
+
+```kotlin
+var user: User? = null
+CoroutineScope(Dispatchers.Default).launch {
+    remote.user.collect {
+        result ->
+            if (result.isSuccess) {
+                user = result.getOrNull()
+            }
+    }
+}
+```
+
+Antes del login `user` es `null`.
+
+  </Step>
+  <Step>
+
+#### La cabecera
+
+La petición no se modifica: se **copia** con `newBuilder()`, se cambia la copia con `addHeader` y se cierra con `build()`. Primero se escribió `"Authentication"` y `"Bearer:"`, y se corrigió: la cabecera se llama **`Authorization`** y el valor es **`Bearer <token>`**, con un espacio y sin dos puntos.
+
+  </Step>
+  <Step>
+
+#### Mandar la copia
+
+En el primer intento la copia se tiraba. Se arregló con `newRequest` y un `if`/`else`, como se ve en el apartado siguiente.
+
+  </Step>
+</Steps>
+
+### La versión a medias: la petición con token se tira
+
+Esto es lo que había a las 14:11:58. **El editor no marca errores**, pero la petición con el token no se manda nunca:
+
+<Comparar titulo="Construir la petición no es mandarla">
+  <Lado tipo="evitar" titulo="A las 14:11:58, a medias">
+
+```kotlin
+return OkHttpClient.Builder().addInterceptor {
+    chain->
+        user?.let {
+            chain.request().newBuilder().addHeader(
+                name = "Authorization",
+                value = "Bearer ${user!!.token}"
+            )
+
+        }
+    chain.proceed(chain.request())
+}.build()
+```
+
+`newBuilder()` hace una copia, y esa copia no se guarda en ningún sitio ni se cierra con `build()`. La última línea manda `chain.request()`, la petición **original**, que sigue sin cabecera.
+
+  </Lado>
+  <Lado tipo="bien" titulo="Corregido en clase (14:13-14:14)">
+
+```kotlin
+return OkHttpClient.Builder().addInterceptor {
+    chain->
+        if (user != null) {
+            val newRequest = chain.request().newBuilder().addHeader(
+                name = "Authorization",
+                value = "Bearer ${user!!.token}"
+            ).build()
+            chain.proceed(newRequest)
+        }
+        else {
+            chain.proceed(chain.request())
+        }
+}.build()
+```
+
+La copia se cierra con `build()`, se guarda en `newRequest` y es **ella** la que se manda. El `if`/`else` es la última expresión de la lambda y cada rama acaba en un `chain.proceed(...)`.
+
+  </Lado>
+</Comparar>
+
+La corrección tampoco salió a la primera: todavía dentro del `user?.let`, se escribió `chain.proceed(chain.request())` (14:13:24) y se cambió por `newRequest` (14:13:30). Después se guardó la copia en `val newRequest` y se puso el `if`/`else`. En el código de clase el `else` está menos sangrado que el `if`; aquí se ha alineado.
+
+### La versión final
+
+<Recorrido
+  titulo="core/di/NetworkModule.kt (25/11)"
+  lenguaje="kotlin"
+  codigo={`@Module
+@InstallIn(SingletonComponent::class)
+class NetworkModule {
+
+    @Provides
+    @Singleton
+    fun provideHttpClient(remote: AuthRemoteDatasource): OkHttpClient {
+
+        var user: User? = null
+        CoroutineScope(Dispatchers.Default).launch {
+            remote.user.collect {
+                result ->
+                    if (result.isSuccess) {
+                        user = result.getOrNull()
+                    }
+            }
+        }
+
+        return OkHttpClient.Builder().addInterceptor {
+            chain->
+                if (user != null) {
+                    val newRequest = chain.request().newBuilder().addHeader(
+                        name = "Authorization",
+                        value = "Bearer \${user!!.token}"
+                    ).build()
+                    chain.proceed(newRequest)
+                }
+                else {
+                    chain.proceed(chain.request())
+                }
+        }.build()
+    }
+
+    @Provides
+    @Singleton
+    fun provideRetrofit(client: OkHttpClient): Retrofit {
+        return Retrofit.Builder()
+            .addConverterFactory(GsonConverterFactory.create())
+            .baseUrl("https://api-de-clase.example/")
+            .client(client)
+            .build()
+    }
+
+    @Provides
+    @Singleton
+    fun provideSocietyApi(r: Retrofit): SocietyApi {
+        return r.create<SocietyApi>()
+    }
+}`}
+>
+  <Paso lineas="5-7" titulo="Ahora sí devuelve un cliente HTTP">
+    Recibe la interfaz `AuthRemoteDatasource`. Aquí nace el ciclo de dependencias del apartado siguiente.
+  </Paso>
+  <Paso lineas="9-17" titulo="El último usuario">
+    La corrutina se queda escuchando `remote.user`. Solo actualiza la variable si el `Result` es correcto.
+  </Paso>
+  <Paso lineas="19-26" titulo="Con usuario">
+    Se copia la petición, se añade la cabecera y se manda la copia. `name =` y `value =` están escritos en el código.
+  </Paso>
+  <Paso lineas="27-29" titulo="Sin usuario">
+    La petición sale tal cual: es lo que pasa con el propio login la primera vez.
+  </Paso>
+  <Paso lineas="33-41" titulo="Retrofit con el cliente">
+    `.client(client)` le pasa el `OkHttpClient` con el interceptor.
+  </Paso>
+  <Paso lineas="43-47" titulo="La API">
+    Se crea a partir del `Retrofit`, como el 23/11.
+  </Paso>
+</Recorrido>
+
+<NoSeVio titulo="Imports y dependencia de OkHttp">
+  Los imports de `NetworkModule` del 25/11 están plegados y no se ve ningún número de versión de OkHttp ni que se añada una dependencia.
+</NoSeVio>
+
+<NoDadoEnClase titulo="De dónde sale OkHttp">
+  Retrofit 3.0.0 ya trae OkHttp como dependencia, así que `OkHttpClient` se puede usar sin añadir nada a Gradle. Los imports son `okhttp3.OkHttpClient`, `kotlinx.coroutines.CoroutineScope`, `kotlinx.coroutines.Dispatchers` y `kotlinx.coroutines.launch`.
+</NoDadoEnClase>
+
+## 3. El ciclo de dependencias de Hilt
+
+<DeClase fecha="25/11" proyecto="ToDoOfflineFirst" nota="14:14 a 14:22" />
+
+En cuanto `provideHttpClient` recibe `AuthRemoteDatasource`, el proyecto deja de compilar:
+
+```text title="Build Output (las líneas se cortan a la derecha)"
+:app:hiltJavaCompileDebug  1 error
+TodoApplication_HiltComponents.java
+[Dagger/DependencyCycle] Found a dependency cycle:...
+    retrofit2.Retrofit is injected at ...core.di.NetworkModule.provideS...
+    ...core.remote.SocietyApi is injected at ...features.auth.data.remote.Soci...
+    ...SocietyRemoteDatasource is injected at ...features.auth.di.AuthModule.bi...
+    ...AuthRemoteDatasource is injected at ...core.di.NetworkModule.provideH...
+```
+
+El error apunta a un archivo **generado** (`TodoApplication_HiltComponents.java`), que no se toca. Lo útil es la lista de *is injected at*: es el recorrido. Para crear cada cosa hace falta la siguiente, y se vuelve al principio:
+
+<Mermaid
+  titulo="Quién necesita a quién"
+  chart={`flowchart LR
+    A[AuthRemoteDatasource] -- "@Binds" --> B[SocietyRemoteDatasource]
+    B --> C[SocietyApi]
+    C --> D[Retrofit]
+    D --> E[OkHttpClient]
+    E -- "para leer el token" --> A`}
+/>
+
+### Los intentos
+
+| Intento | Qué pasa |
+| --- | --- |
+| `provideRetrofit(client: Provider<OkHttpClient>)` | El IDE propone importar `java.security.Provider`, que no es el bueno. Se abandona. |
+| `provideRetrofit(client: Lazy<OkHttpClient>)` con `.client(client.get())` | **Compila**, pero la app se cierra al arrancar. Se deshace. |
+| `api: Lazy<SocietyApi>` en `SocietyRemoteDatasource`, sin el import | No compila: `Unresolved reference 'get' on receiver of type 'Lazy<SocietyApi>'`. |
+| Lo mismo con **`import dagger.Lazy`** | Compila y funciona. Es la versión final. |
+
+En la versión que se cierra, la traza repite `provideRetrofit` y `DoubleCheck.get` una y otra vez. El nombre de la excepción no se ve; por la repetición parece un <Dudoso nota="Deducido de la traza repetida: el nombre no se lee en ninguna captura.">`StackOverflowError`</Dudoso>.
+
+### `dagger.Lazy`
+
+Con `Lazy<T>`, Hilt no te da el objeto, sino un **envoltorio**. El objeto se crea la primera vez que llamas a `get()`.
+
+```kotlin title="features/auth/data/remote/SocietyRemoteDatasource.kt (25/11)"
+import dagger.Lazy
+
+class SocietyRemoteDatasource @Inject constructor(
+    private val api: Lazy<SocietyApi>
+): AuthRemoteDatasource {
+    private val _user =
+        MutableStateFlow<Result<User>>(Result.failure(UserIsNotLoggedInException()))
+    override val user: Flow<Result<User>> = _user.asStateFlow()
+
+    override suspend fun login(email: String, password: String) {
+        val response = api.get().login(SocietyLoginBody(
+            email = email,
+            contrasena = password,
+        ))
+
+        if (response.isSuccessful) {
+            _user.value = Result.success(
+                User(
+                    email = email,
+                    token = response.body()!!.accessToken
+                )
+            )
+        }
+        else {
+            _user.value = Result.failure(CredentialsNotValidException())
+        }
+    }
+
+    override suspend fun logout() {
+        TODO("Not yet implemented")
+    }
+
+    override suspend fun search() {
+        val response = api.get().search()
+        if (response.isSuccessful)
+        {
+            val body = response.body()!!
+        }
+    }
+}
+```
+
+- **Importa dónde se ponga.** En `provideRetrofit` no sirve: `client.get()` se llama en ese momento, cuando se está construyendo todo, y el ciclo aparece al ejecutar. En el datasource sí sirve: `api.get()` se llama dentro de `login()`, cuando ya está todo construido. (Explicación deducida de los dos intentos: en las capturas no se oye al profesor.)
+- **El import tiene que ser `dagger.Lazy`.** Sin import, `Lazy` es `kotlin.Lazy`, el de `by lazy`, que tiene `value` en vez de `get()`. El otro error que salía, `Unresolved reference 'accessToken'`, era consecuencia del primero.
+- En el depurador `api` se ve como un `DoubleCheck`: es la clase con la que Dagger implementa `Lazy` y `@Singleton`.
+
+## 4. Una petición autenticada con `@Query`
+
+<DeClase fecha="25/11" proyecto="ToDoOfflineFirst" />
+
+Para comprobar que el token viaja se añadió una búsqueda a la API. Primero devolvía `Response<String>`; la versión final es esta:
+
+```kotlin title="features/auth/data/remote/SocietyAuthApi.kt (parte de la búsqueda)"
+@GET("api/v1/places/search")
+suspend fun search(
+    @Query("q") query: String = "Sobrino de Botín Madrid",
+    @Query("pageToken") pageToken: String? = null
+):Response<SearchResponse>
+```
+
+```kotlin title="Los modelos de la respuesta, en el mismo archivo"
+data class SearchResponse(
+    val resultados: List<PlaceResponse>?,
+    val nextPageToken: String?
+)
+
+data class PlaceResponse(
+    val placeId: String?,
+    val nombre: String?,
+    val direccion: String?,
+    val valoracion: Double?,
+    val numResenas: Int?,
+    val googleMapsUri: String?
+)
+```
+
+- **`@Query("q")`** añade `?q=...` a la URL. Los espacios se codifican solos: en el depurador se lee `?q=Sobrino%20d...`.
+- Los parámetros tienen **valor por defecto**, así que se puede llamar a `search()` sin argumentos.
+- Si el valor de un `@Query` es `null`, Retrofit **no manda** ese parámetro. Es lo que pasa con `pageToken`.
+- `@Path` rellena un hueco de la ruta; `@Query` va detrás del `?`.
+
+### `search()` por todas las capas
+
+La función se añade a `AuthRepository`, `AuthRepositoryImpl`, `AuthRemoteDatasource` y `SocietyRemoteDatasource`, y se llama desde el `init` de `TaskListViewModel`:
+
+```kotlin title="features/task/ui/TaskListViewModel.kt (fragmento)"
+init {
+    viewModelScope.launch {
+        authRepository.search()
+    }
+}
+```
+
+Fuera de la corrutina daba error, porque `search()` es `suspend` y `init` no.
+
+<Callout type="error" title="Salió en clase: is not abstract and does not implement abstract member">
+  Al añadir `search()` a la interfaz, dejó de compilar: `Class 'AuthRemoteFakeLogin' is not abstract and does not implement abstract member`, y lo mismo con `AuthRemoteFirebase`. **Hay que implementarla en las tres clases**, aunque dos no se usen. Se arregló con `override suspend fun search() { TODO("Not yet implemented") }`.
+</Callout>
+
+<NoSeVio titulo="AuthRepositoryImpl.search()">
+  La línea terminada no se ve (se queda en `remote.searc`). Tiene que llamar a `remote.search()`, porque el depurador llega desde el ViewModel hasta `SocietyRemoteDatasource.search`. Tampoco se ven la clase `User` ni `AuthLocalInMemoryDatasource`.
+</NoSeVio>
+
+## 5. Depurar una petición
+
+En clase se depuró el viaje entero con puntos de ruptura:
+
+<Steps>
+  <Step>
+
+#### Para en el interceptor
+
+  Pon un punto de ruptura dentro de la lambda de `addInterceptor` y ejecuta en modo *debug*. Se para en un hilo de OkHttp, no en el principal.
+
+  </Step>
+  <Step>
+
+#### Mira la petición
+
+  Avanza paso a paso y abre `newRequest` en **Threads & Variables**: verás el método, la URL y las cabeceras. Comprueba que lo que se manda es `newRequest`.
+
+  </Step>
+  <Step>
+
+#### Mira la respuesta
+
+  Con otro punto de ruptura en el datasource, abre `response`: `code`, `body` y `errorBody`.
+
+  </Step>
+</Steps>
+
+```text title="Lo que se vio en el depurador (el token, oculto)"
+Login     POST  https://api-de-clase.example/api/v1/auth/acceso     code=200
+Búsqueda  GET   https://api-de-clase.example/api/v1/places/search   headers=[Authorization:Bearer [oculto]]
+          ...search?q=Sobrino%20d...   code=200
+          body = SearchResponse
+            nextPageToken = null
+            resultados    = ArrayList, size = 1
+              [0] = PlaceResponse  nombre="Restaurante Botín"  valoracion=4.3  numResenas=17453
+          errorBody = null
+```
+
+<Callout type="warn" title="El token es una contraseña">
+  Si enseñas o compartes una captura del depurador o del Logcat, tapa el token: quien lo tenga puede hacerse pasar por ti mientras no caduque.
+</Callout>
+
+## Lo que no conviene copiar
+
+<Comparar titulo="De dónde saca el token el interceptor">
+  <Lado tipo="evitar">
+
+```kotlin
+@Provides
+@Singleton
+fun provideHttpClient(remote: AuthRemoteDatasource): OkHttpClient {
+    var user: User? = null
+    CoroutineScope(Dispatchers.Default).launch {
+        remote.user.collect { result ->
+            if (result.isSuccess) {
+                user = result.getOrNull()
+            }
+        }
+    }
+    // ... interceptor que lee user
+}
+```
+
+- La corrutina se lanza dentro de un `@Provides` y **nadie la cancela**: es lo mismo que se criticó de `GlobalScope`.
+- `user` la escribe la corrutina y la leen los hilos de OkHttp, sin sincronización.
+- Con un `Result.failure` no se actualiza: al salir se seguiría mandando **el token anterior**.
+- Si la pantalla pide algo justo después del login, puede salir antes de que `user` se actualice.
+- La red depende del login: de ahí sale el ciclo, y `Lazy` lo rompe pero no lo quita.
+
+El fallo más visible es el del token que se queda al salir.
+
+  </Lado>
+  <Lado tipo="bien">
+
+<NoDadoEnClase inline />
+
+```kotlin
+@Singleton
+class SesionUsuario @Inject constructor() {
+    private val _user = MutableStateFlow<User?>(null)
+    val user: StateFlow<User?> = _user.asStateFlow()
+
+    fun iniciar(nuevo: User) { _user.value = nuevo }
+    fun cerrar() { _user.value = null }
+}
+
+class AuthInterceptor @Inject constructor(
+    private val sesion: SesionUsuario
+) : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): okhttp3.Response {
+        val actual = sesion.user.value
+            ?: return chain.proceed(chain.request())
+        val newRequest = chain.request().newBuilder()
+            .header("Authorization", "Bearer ${actual.token}")
+            .build()
+        return chain.proceed(newRequest)
+    }
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+object NetworkModule {
+    @Provides
+    @Singleton
+    fun provideHttpClient(auth: AuthInterceptor): OkHttpClient =
+        OkHttpClient.Builder().addInterceptor(auth).build()
+
+    // provideRetrofit y provideSocietyApi, igual que en clase
+}
+```
+
+La sesión vive en una clase aparte, de la que dependen los dos: el datasource llama a `sesion.iniciar(...)` **antes** de publicar el `Result.success`, y a `sesion.cerrar()` en `logout()`. El interceptor lee el valor en el momento de la petición: ni corrutina, ni `!!`, ni ciclo, así que `Lazy` sobra.
+
+  </Lado>
+</Comparar>
+
+Otras cosas del código de clase que conviene saber:
+
+- **El interceptor manda el token a todas las peticiones**, también al propio login si ya había usuario.
+- **`user!!.token` después de `if (user != null)`**: hace falta porque `user` es una variable capturada que se modifica y Kotlin no la da por no nula. Guardarla antes en un `val` lo evita.
+- **`search()` de lugares dentro de `AuthRepository`**: no tiene que ver con la autenticación y obliga a implementarla en Firebase y en el login falso. Iría en su propia API y su propio repositorio. Es una prueba.
+- **Llamada de red en el `init` del ViewModel sin `try`/`catch`**: sin conexión, la app se cae.
+- **`search()` no devuelve nada** y su `body` no se usa.
+- **`logout()` sin hacer**: vacío en `AuthRepositoryImpl` y con `TODO` en el datasource.
+
+## Lo que no se dio <NoDadoEnClase inline />
+
+- `@PUT` y `@DELETE`: [POST, PUT y DELETE con Retrofit](/docs/2-dam/kotlin/para-el-proyecto/crud-con-retrofit).
+- `HttpLoggingInterceptor`, llamar a tu API desde el emulador con `10.0.2.2` y `network_security_config`: [Conectar con tu API](/docs/2-dam/kotlin/para-el-proyecto/conectar-con-tu-api).
+- Guardar el token en DataStore para no perderlo al cerrar la app: [DataStore en el proyecto](/docs/2-dam/kotlin/para-el-proyecto/datastore).
+
+## Practica
+
+<CompletarCodigo
+  titulo="El interceptor"
+  enunciado="Completa el interceptor para que la petición salga con el token."
+  lenguaje="kotlin"
+  codigo={`return OkHttpClient.Builder().[[addInterceptor]] { chain ->
+    val newRequest = chain.request().[[newBuilder]]()
+        .addHeader("[[Authorization]]", "[[Bearer]] $token")
+        .[[build]]()
+    chain.[[proceed]]([[newRequest]])
+}.build()`}
+/>
+
+<Quiz titulo="Test: OkHttp y el token">
+  <Pregunta enunciado="¿Qué hace `@Body` en una función de Retrofit?" explicacion="Gson convierte el objeto en JSON, con los nombres de las propiedades como claves, y va en el cuerpo de la petición.">
+    <Opcion>Añade parámetros detrás del `?` de la URL</Opcion>
+    <Opcion correcta>Manda el objeto, convertido en JSON, en el cuerpo de la petición</Opcion>
+    <Opcion>Rellena un hueco de la ruta</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="Con `@Query(&quot;pageToken&quot;) pageToken: String? = null`, ¿qué se manda si llamas a `search()` sin argumentos?" explicacion="Cuando el valor de un `@Query` es `null`, Retrofit omite ese parámetro.">
+    <Opcion>`pageToken=null`</Opcion>
+    <Opcion>`pageToken=` vacío</Opcion>
+    <Opcion correcta>Ese parámetro no se manda</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="¿Qué cabecera hay que mandar?" explicacion="En clase se escribió primero `Authentication` y `Bearer:`, y se corrigió.">
+    <Opcion>`Authentication: Bearer <token>`</Opcion>
+    <Opcion correcta>`Authorization: Bearer <token>`</Opcion>
+    <Opcion>`Authorization: Bearer:<token>`</Opcion>
+    <Opcion>`Token: <token>`</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="Este interceptor compila, pero el token no llega. ¿Por qué?">
+
+```kotlin
+addInterceptor { chain ->
+    user?.let {
+        chain.request().newBuilder().addHeader("Authorization", "Bearer ${it.token}")
+    }
+    chain.proceed(chain.request())
+}
+```
+
+    <Opcion>Porque `newBuilder()` borra las cabeceras</Opcion>
+    <Opcion correcta>Porque se construye una copia que se tira y se manda la petición original</Opcion>
+    <Opcion>Porque falta un `return` delante de `chain.proceed`</Opcion>
+    <Explicacion>
+      La petición original no cambia. Hay que cerrar la copia con `build()`, guardarla y mandar esa: `chain.proceed(newRequest)`.
+    </Explicacion>
+  </Pregunta>
+  <Pregunta tipo="vf" enunciado="En la lambda de `addInterceptor`, el `if`/`else` puede ir sin `return` porque es la última expresión." respuesta={true} explicacion="La última expresión de una lambda es lo que devuelve, y cada rama acaba en un `chain.proceed(...)`." />
+  <Pregunta enunciado="¿Cuándo detecta Dagger un `DependencyCycle`?" explicacion="Sale en la tarea `hiltJavaCompileDebug`. Lo útil del mensaje es la lista de *is injected at*.">
+    <Opcion correcta>Al compilar</Opcion>
+    <Opcion>Al hacer la primera petición</Opcion>
+    <Opcion>Al sincronizar Gradle</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="¿Por qué `Lazy` en `provideRetrofit` compila pero la app se cierra?" explicacion="`client.get()` se ejecuta mientras se está construyendo todo. En el datasource, `api.get()` se llama más tarde, dentro de `login()`.">
+    <Opcion>Porque `Lazy` no funciona con `@Singleton`</Opcion>
+    <Opcion correcta>Porque `get()` se llama durante la construcción y se entra en el ciclo al ejecutar</Opcion>
+    <Opcion>Porque falta el permiso `INTERNET`</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="Sale `Unresolved reference 'get' on receiver of type 'Lazy<SocietyApi>'`. ¿Qué falta?" explicacion="Sin import, `Lazy` es `kotlin.Lazy`, que tiene `value` y no `get()`.">
+    <Opcion>`import kotlin.Lazy`</Opcion>
+    <Opcion correcta>`import dagger.Lazy`</Opcion>
+    <Opcion>`import javax.inject.Provider`</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="Añades una función a `AuthRemoteDatasource`, que tiene tres implementaciones. ¿En cuántas hay que escribirla?" explicacion="En todas, aunque Hilt solo use una. Si no, sale *is not abstract and does not implement abstract member*.">
+    <Opcion>Solo en la que está en el `@Binds`</Opcion>
+    <Opcion correcta>En las tres</Opcion>
+    <Opcion>En ninguna, Hilt la genera</Opcion>
+  </Pregunta>
+</Quiz>
+
+<Flashcards titulo="Repaso: OkHttp y el token">
+  <Tarjeta frente="`@POST` y `@Body`">`@POST` pone el verbo y la ruta. `@Body` manda un objeto convertido en JSON por Gson.</Tarjeta>
+  <Tarjeta frente="`@Query` frente a `@Path`">`@Query` añade `?clave=valor` a la URL. `@Path` rellena un hueco `{...}` de la ruta.</Tarjeta>
+  <Tarjeta frente="Interceptor">Función de OkHttp por la que pasa cada petición. Se añade con `addInterceptor` y se le da a Retrofit con `.client(client)`.</Tarjeta>
+  <Tarjeta frente="`chain.request()` y `chain.proceed(p)`">La petición que se va a mandar, y la función que la manda y devuelve la respuesta.</Tarjeta>
+  <Tarjeta frente="Pasos para añadir una cabecera">`chain.request().newBuilder().addHeader(...).build()`, guardar el resultado y mandarlo con `chain.proceed(newRequest)`.</Tarjeta>
+  <Tarjeta frente="Ciclo de Hilt del 25/11">`AuthRemoteDatasource` → `SocietyRemoteDatasource` → `SocietyApi` → `Retrofit` → `OkHttpClient` → `AuthRemoteDatasource`.</Tarjeta>
+  <Tarjeta frente="`dagger.Lazy<T>`">Un envoltorio: el objeto se crea en el primer `get()`. Rompe el ciclo si `get()` se llama cuando todo está ya construido.</Tarjeta>
+  <Tarjeta frente="`kotlin.Lazy`">El de `by lazy`. Tiene `value`, no `get()`. No es el de Dagger.</Tarjeta>
+</Flashcards>
+
+## Ejercicios
+
+<Ejercicio titulo="Una ruta con POST" dificultad="facil">
+  La API tiene `POST api/v1/lugares`, que recibe `{ "nombre": "...", "direccion": "..." }` y devuelve un `PlaceResponse`. Escribe la `data class` del cuerpo y la función de Retrofit. La ruta es inventada, para practicar.
+
+  <Pista>El nombre de cada propiedad es la clave del JSON.</Pista>
+
+  <Solucion>
+
+```kotlin
+data class CreatePlaceBody(
+    val nombre: String,
+    val direccion: String,
+)
+
+interface SocietyPlacesApi {
+    @POST("api/v1/lugares")
+    suspend fun create(@Body body: CreatePlaceBody): Response<PlaceResponse>
+}
+```
+
+  Para que Retrofit la cree con el resto, `SocietyApi` heredaría también de ella: `interface SocietyApi : SocietyAuthApi, SocietyPlacesApi`.
+
+  </Solucion>
+</Ejercicio>
+
+<Ejercicio titulo="Que no se quede el token al salir" dificultad="media">
+  En el `provideHttpClient` de clase, si `remote.user` emite un `Result.failure` (por ejemplo, al cerrar sesión), el interceptor sigue mandando el token anterior. Cambia solo el `collect` para que, en ese caso, la petición salga sin cabecera. Y quita el `!!` del interceptor.
+
+  <Pista>`getOrNull()` devuelve `null` si el `Result` es un fallo.</Pista>
+  <Pista>Copia `user` en un `val` al principio de la lambda del interceptor.</Pista>
+
+  <Solucion>
+
+```kotlin
+@Provides
+@Singleton
+fun provideHttpClient(remote: AuthRemoteDatasource): OkHttpClient {
+    var user: User? = null
+    CoroutineScope(Dispatchers.Default).launch {
+        remote.user.collect { result ->
+            user = result.getOrNull()
+        }
+    }
+
+    return OkHttpClient.Builder().addInterceptor { chain ->
+        val actual = user
+        if (actual != null) {
+            val newRequest = chain.request().newBuilder()
+                .addHeader("Authorization", "Bearer ${actual.token}")
+                .build()
+            chain.proceed(newRequest)
+        } else {
+            chain.proceed(chain.request())
+        }
+    }.build()
+}
+```
+
+  Sin el `if`, un fallo pone `user` a `null`. Siguen quedando la corrutina que nadie cancela y la variable compartida entre hilos: la solución de fondo es la clase de sesión de "Lo que no conviene copiar".
+
+  </Solucion>
+</Ejercicio>
+
+## Resumen
+
+<Glosario titulo="Conceptos clave">
+  <Termino nombre="@POST y @Body">Petición POST con un objeto convertido en JSON en el cuerpo.</Termino>
+  <Termino nombre="@Query">Parámetro de la URL, detrás del `?`. Si vale `null`, no se manda.</Termino>
+  <Termino nombre="OkHttp">La librería que hace las peticiones por debajo de Retrofit.</Termino>
+  <Termino nombre="Interceptor">Función por la que pasa cada petición antes de salir.</Termino>
+  <Termino nombre="Bearer">Forma de mandar el token: `Authorization: Bearer <token>`.</Termino>
+  <Termino nombre="DependencyCycle">Error de Dagger: para crear algo hace falta, al final, ese mismo algo.</Termino>
+  <Termino nombre="dagger.Lazy">Envoltorio que retrasa la creación de una dependencia hasta el primer `get()`.</Termino>
+</Glosario>
+
+<MarcarCompletado />

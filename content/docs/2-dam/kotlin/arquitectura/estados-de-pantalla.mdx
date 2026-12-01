@@ -1,6 +1,6 @@
 ---
 title: Estados de pantalla
-description: Cómo representar que una pantalla está cargando, tiene datos o ha fallado con una sealed class, cómo la pinta un when exhaustivo y por qué la pantalla se parte en una función con estado y otra sin estado. Clase del 23/10 con la ToDoApp.
+description: Cómo representar que una pantalla está cargando, tiene datos o ha fallado con una sealed class, cómo la pinta un when exhaustivo y por qué la pantalla se parte en una función con estado y otra sin estado. También cómo se rellena Error y cómo se navega al cambiar el estado. Clases del 23/10, 23/11 y 27/11.
 icon: GitBranch
 ---
 
@@ -13,7 +13,8 @@ Una pantalla que carga datos pasa por varias situaciones: **está cargando**, **
   - Cómo publica el ViewModel `Loading` y luego `Success` con `load()`.
   - Cómo pinta la pantalla cada estado con un `when` exhaustivo.
   - Por qué la pantalla se parte en dos funciones con el mismo nombre, una con estado y otra sin estado.
-  - Lo que se quedó a medias en clase: la rama `Error` y la carga dentro del `when`.
+  - Cómo se vuelve atrás al guardar y cómo se rellena `Error`, que se vieron en ToDoOfflineFirst (23/11 y 27/11).
+  - Lo que se quedó a medias en la ToDoApp: la rama `Error` y la carga dentro del `when`.
 </Callout>
 
 ## Los estados como clase sellada
@@ -60,7 +61,24 @@ Dentro, cada estado es `object` o `class` según lleve datos:
 - **`object`** cuando el estado **no lleva datos**: `Loading` es siempre igual. Hay un único `Loading` en toda la app (es un singleton, como un `enum` de Java).
 - **`class`** cuando **lleva datos**: cada `Success` tiene su lista de tareas, y cada `Error`, su mensaje.
 
-Mientras lo escribía, el profesor creó primero `class Loaded()`, lo renombró a `Success(val task: List<Task>)` y acabó en `tasks` (con `task`, la pantalla daba 7 errores al usar `.tasks`). Más tarde añadió `object Initial`. Y al publicar el estado escribió `Loading()` por error: un `object` no se construye, se nombra tal cual.
+Mientras lo escribía, el profesor creó primero `class Loaded()` y lo cambió a `Success(val task: List<Task>)`. La primera pantalla que lo usó leía también `.task` y no tenía errores; los 7 errores con `task` y `tasks` salieron después, y la versión final es `tasks`. Más tarde añadió `object Initial`. Y al publicar el estado escribió `Loading()` por error: un `object` no se construye, se nombra tal cual.
+
+### De la lista suelta al estado, en cuatro pasos
+
+El punto de partida de ese día era una lista sin estados:
+
+```kotlin title="ui/tasklist/TaskListViewModel.kt (23/10, punto de partida)"
+val state: StateFlow<List<Task>> = _repository.tasks as StateFlow<List<Task>>
+```
+
+Ese cast no está comprobado: si el repositorio devolviera otro tipo de `Flow`, daría `ClassCastException`. Se quitó en la misma clase, en este orden:
+
+1. Declarar los estados sellados, en el mismo archivo que el ViewModel.
+2. Crear `_state` con `Loading` y publicarlo como `state` con `asStateFlow()`.
+3. Cargar en el `init` y publicar `Success(tasks)`. La función `load()` se extrajo después.
+4. Adaptar la pantalla con `when`.
+
+Entre el paso 3 y el 4 la pantalla seguía con `items = state` y el `it` de `it.id` salía en rojo: `state` ya no era una lista, sino un `TaskListScreenState` (el mensaje del IDE no se ve; la causa está deducida).
 
 <Callout title="Si vienes de Java">
   Java 17 tiene lo mismo con `sealed` y `permits`, y desde Java 21 un `switch` con patrones también comprueba que cubres todos los casos. Si no lo has usado, piensa en una clase abstracta con varias subclases y un `instanceof` por caso: la diferencia es que, con `sealed`, el compilador **sabe** que no hay más subclases. Un `object` de Kotlin se parece a un `enum` de un solo valor.
@@ -184,13 +202,13 @@ fun TaskListScreen(
         modifier = modifier.fillMaxSize(),
         floatingActionButton = {
             FloatingActionButton(onClick = toCreate) {
-                Icon(painterResource(id = R.drawable.add_24px), contentDescription = "Create")
+                Icon(painterResource(R.drawable.add_24px), contentDescription = "Create")
             }
         }
     ) { innerPadding ->
         val modifier = Modifier
-            .consumeWindowInsets(paddingValues = innerPadding)
-            .padding(paddingValues = innerPadding)
+            .consumeWindowInsets(innerPadding)
+            .padding(innerPadding)
         LazyColumn(modifier = modifier) {
             item { if (isLoading) CircularProgressIndicator() }
             items(items = tasks, key = { it.id }) {
@@ -206,8 +224,8 @@ fun TaskListScreen(
 }
 ```
 
-- <Dudoso nota="Otra lectura es `add_24dp`.">`add_24px`</Dudoso>: así se lee el icono en casi todas las capturas.
-- <Dudoso nota="El final de la línea sale cortado en varias capturas.">`.padding(paddingValues = innerPadding)`</Dudoso>: la línea sale cortada; es el patrón de la plantilla.
+- <Dudoso nota="La línea sale cortada: se lee `.padding(inner`, compatible con `innerPadding`.">`.padding(innerPadding)`</Dudoso>: el final de la línea no se ve entero.
+- El editor pinta en gris `id =` y `paddingValues =` delante de algunos argumentos. Son pistas del IDE, no código escrito.
 - El `val modifier` de dentro **tapa** al parámetro `modifier` de la función, y el IDE avisa. Funciona, pero sería más claro llamarlo `contentModifier`.
 - Los valores por defecto `isLoading = true` y `tasks = listOf()` permiten llamar a la función solo con lo que cambia en cada rama.
 
@@ -221,7 +239,9 @@ El IDE avisó *Parameter 'isLoading' is never used*, así que se añadió `if (i
 
 El bloque de `LazyColumn` no es un composable: es un `LazyListScope`, donde se declaran **elementos** de la lista. Para pintar algo ahí hay que meterlo en `item { }` (un elemento) o en `items(...) { }` (uno por cada dato).
 
-### La versión del 18/11
+### La versión de ToDoOfflineFirst
+
+<DeClase fecha="16/11, 18/11" proyecto="ToDoOfflineFirst" />
 
 En ToDoOfflineFirst se repitió el patrón con otros nombres: `TaskListUiState` con `Initial`, `Loading` y `Loaded`, y la función sin estado con `tasks`, `isLoading`, `isEmpty`, `onDelete` y `onSettings`. La pantalla sin estado pintaba una barra `ApplicationTopBar` con el engranaje de ajustes y un `when` sin argumento (`when { isEmpty -> ...; isLoading -> ... }`).
 
@@ -231,8 +251,11 @@ En ToDoOfflineFirst se repitió el patrón con otros nombres: `TaskListUiState` 
 | ToDoApp, crear (23/10) | `Initial`, `Creating`, `Created`, `Error` |
 | PokeApp2627, lista (09/11) | `Loading`, `Loaded(pokemons)` |
 | PokeApp2627, detalle (09/11) | `Initial`, `Loaded(pokemon)` |
-| ToDoOfflineFirst, lista (18/11) | `Initial`, `Loading`, `Loaded(tasks)` |
+| ToDoOfflineFirst, lista (16/11, 18/11) | `Initial`, `Loading`, `Loaded(tasks)` |
 | ToDoOfflineFirst, ajustes (18/11) | No es sellado: `data class SettingsUiState(val darkMode: Boolean = false)` |
+| ToDoOfflineFirst, login (23/11) | `Initial`, `LogginIn`, `Error(message)`, `LoggedIn(user)` |
+| ToDoOfflineFirst, crear (27/11) | `Initial`, `Creating`, `Created` |
+| ToDoOfflineFirst, cámara (27/11) | No es sellado: `SurfaceRequest?`, un objeto de CameraX |
 
 ## Pruébalo
 
@@ -243,7 +266,7 @@ La demo reproduce la pantalla de lista con el `when` de clase. Al aparecer ya es
 Fíjate en tres cosas:
 
 1. La rama `Initial` **nunca se ilumina**. `_state` empieza en `Loading` y el `init` ya llama a `load()`, así que nadie publica `Initial`.
-2. Con `Error`, el código de clase llega a `TODO()` y la app se cierra con `NotImplementedError`. La casilla enseña cómo sería una rama de error hecha, que no se dio en clase.
+2. Con `Error`, el código de clase llega a `TODO()` y la app se cierra con `NotImplementedError`. La casilla enseña cómo sería una rama de error hecha, que en esta app no se escribió (en el login del 23/11, sí).
 3. En el historial se ve que el estado **sustituye** al anterior: la pantalla nunca está en dos estados a la vez.
 
 ## La pantalla de crear, como máquina de estados
@@ -328,21 +351,130 @@ when (state) {
   </Mensaje>
 </Flujo>
 
-### Volver cuando termina <NoDadoEnClase inline />
+### Volver cuando termina
 
-<NoDadoEnClase>
-  Llamar a `toList()` directamente en la rama `Created` lo ejecuta **en cada recomposición** mientras el estado siga siendo `Created`. Lo estándar es reaccionar al cambio de estado con `LaunchedEffect(state)`, que ejecuta su bloque una vez cada vez que `state` cambia. En clase no se llega a ver qué hace `toList` en el `NavHost`: `popBackStack()` solo aparece el 18/11 (ver [Navegación](/docs/2-dam/kotlin/arquitectura/navegacion#volver-a-la-pantalla-anterior)).
-</NoDadoEnClase>
+<DeClase fecha="27/11" proyecto="ToDoOfflineFirst" nota="el mismo patrón, el 23/11 en el login" />
 
-```kotlin title="Volver cuando el estado pasa a Created"
-LaunchedEffect(state) {
-    if (state is TaskCreateScreenState.Created) {
-        toList()
+Llamar a `toList()` directamente en la rama `Created` lo ejecuta **en cada recomposición** de esa rama. En ToDoOfflineFirst la llamada va dentro de `LaunchedEffect(Unit)`, que ejecuta su bloque **una vez** al entrar en esa rama y no lo repite en las recomposiciones siguientes:
+
+```kotlin title="features/task/ui/TaskCreateScreen.kt (27/11, parte con estado)"
+@Composable
+fun TaskCreateScreen(
+    viewModel: TaskCreateViewModel = hiltViewModel(),
+    onBack:()->Unit,
+    toCamera:()->Unit,
+) {
+
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    when(uiState) {
+        TaskCreateUiState.Created -> {
+            LaunchedEffect(Unit) {
+                onBack()
+            }
+        }
+        TaskCreateUiState.Creating -> {
+            TaskCreateScreen(
+                onBack = onBack,
+                toCamera = toCamera,
+                onSaveTask = viewModel::onSaveTask,
+                subjectState = viewModel.subjectState,
+                descriptionState = viewModel.descriptionState,
+                isCreating = true,
+            )
+        }
+        TaskCreateUiState.Initial -> {
+            TaskCreateScreen(
+                onBack = onBack,
+                toCamera = toCamera,
+                onSaveTask = viewModel::onSaveTask,
+                subjectState = viewModel.subjectState,
+                descriptionState = viewModel.descriptionState,
+            )
+        }
     }
 }
 ```
 
-## Lo que se quedó a medias
+- En `Creating` no se cambia el formulario por una rueda, como en la ToDoApp: se pinta el mismo formulario con `isCreating = true`.
+- `onBack` llega desde la navegación y acaba en `popBackStack()` (ver [Navegación](/docs/2-dam/kotlin/arquitectura/navegacion#volver-a-la-pantalla-anterior)).
+- Este `when` solo tiene tres ramas: no hay una de `Error`.
+
+<NoSeVio titulo="TaskCreateViewModel de ToDoOfflineFirst">
+  No se ve el ViewModel: `uiState`, `subjectState`, `descriptionState` y `onSaveTask` salen por cómo se usan. La rama `Created` ya estaba escrita al abrir el archivo el 27/11. En la ToDoApp no se ve qué hace `toList` en el `NavHost`.
+</NoSeVio>
+
+<Comparar titulo="Navegar desde una rama del when">
+  <Lado tipo="evitar" titulo="ToDoApp (23/10)">
+
+```kotlin
+TaskCreateScreenState.Created -> {
+    toList()
+}
+```
+
+Se llama durante la composición: si la pantalla se recompone en ese estado, navega otra vez.
+
+  </Lado>
+  <Lado tipo="bien" titulo="ToDoOfflineFirst (27/11)">
+
+```kotlin
+TaskCreateUiState.Created -> {
+    LaunchedEffect(Unit) {
+        onBack()
+    }
+}
+```
+
+El efecto se lanza una sola vez mientras se siga en esa rama.
+
+  </Lado>
+</Comparar>
+
+## Un estado Error que sí se rellena
+
+<DeClase fecha="23/11" proyecto="ToDoOfflineFirst" nota="pantalla de login" />
+
+El login fue la primera pantalla de clase en la que se ve publicar y pintar el estado de error:
+
+```kotlin title="features/auth/ui/LoginViewModel.kt (23/11, estados)"
+sealed class LoginUiState {
+    object Initial: LoginUiState()
+    object LogginIn: LoginUiState()
+    data class Error(val message: String): LoginUiState()
+    data class LoggedIn(val user: User): LoginUiState()
+}
+```
+
+El repositorio publica un `Result` en un `Flow`, y el ViewModel lo traduce a un estado en su `init`:
+
+```kotlin title="features/auth/ui/LoginViewModel.kt (23/11, init)"
+init {
+    viewModelScope.launch {
+        repository.user.collect {
+            result ->
+                if (result.isSuccess) {
+                    _uiState.value = LoginUiState.LoggedIn(result.getOrNull()!!)
+                }
+                else {
+                    if (result.exceptionOrNull()!! is CredentialsNotValidException)
+                        _uiState.value = LoginUiState.Error("Errrorrrr!!!")
+                    else
+                        _uiState.value = LoginUiState.Initial
+                }
+        }
+    }
+}
+```
+
+- <Dudoso nota="El número de erres no se distingue bien.">`"Errrorrrr!!!"`</Dudoso> es el texto que se dejó.
+- Un fallo no siempre es un error en pantalla. "Todavía no ha entrado nadie" también es un `Result.failure`, pero con otra excepción, y lleva a `Initial`.
+- `LogginIn` se publica en `login()` **antes** de llamar al repositorio. Con él, la pantalla desactiva los campos y enseña la rueda dentro del botón.
+- En la pantalla, `Error` pinta el mismo formulario con `errorMessage = (uiState as LoginUiState.Error).message`, y `LoggedIn` navega con `LaunchedEffect(Unit) { toHome() }`.
+
+La primera versión sacaba el mensaje de la excepción con `message!!` y la app se caía, porque el valor inicial es una excepción sin mensaje. El código entero y esa caída están en [Login y sesión](/docs/2-dam/kotlin/arquitectura/login-y-sesion).
+
+## Lo que se quedó a medias en la ToDoApp
 
 ### Cargar dentro del `when`
 
@@ -378,12 +510,12 @@ TaskListScreenState.Initial -> TaskListScreen(/* ... */ isLoading = true)
 
 ### La rama `Error`
 
-<NoSeVio titulo="Cómo se rellena Error">
-  En ninguna clase se ve cómo llega una pantalla al estado `Error`: el `load()` de clase solo publica `Loading` y `Success`, y las ramas `Error` de las dos pantallas son `TODO()`.
+<NoSeVio titulo="Cómo se rellena Error en la ToDoApp">
+  En la ToDoApp no se ve cómo llega una pantalla al estado `Error`: el `load()` de clase solo publica `Loading` y `Success`, y las ramas `Error` de las dos pantallas son `TODO()`. Donde sí se ve es en el login del 23/11 (la sección de arriba), a partir de un `Result`.
 </NoSeVio>
 
-<NoDadoEnClase titulo="Publicar Error si falla la carga">
-  Si el repositorio puede fallar (por ejemplo, porque lee de una API y no hay conexión), se captura la excepción en `load()` y se publica `Error` con un mensaje. La pantalla pinta el mensaje y, si quieres, un botón para reintentar que vuelve a llamar a `viewModel.load()`.
+<NoDadoEnClase titulo="Publicar Error con try/catch si falla la carga">
+  En el login el error llega en un `Result`. Capturar la excepción en el ViewModel para publicar `Error` no se vio. Si el repositorio puede fallar (por ejemplo, porque lee de una API y no hay conexión), se captura la excepción en `load()` y se publica `Error` con un mensaje. La pantalla pinta el mensaje y, si quieres, un botón para reintentar que vuelve a llamar a `viewModel.load()`.
 </NoDadoEnClase>
 
 ```kotlin title="TaskListViewModel.kt (no dado en clase)"
@@ -419,7 +551,7 @@ when (state) {
 }`}
 />
 
-<Quiz titulo="Test: estados de pantalla" descripcion="8 preguntas">
+<Quiz titulo="Test: estados de pantalla" descripcion="10 preguntas">
   <Pregunta enunciado="¿Por qué `Loading` es un `object` y `Success` una `class`?" explicacion="`Loading` no lleva datos y siempre es igual, así que basta un único objeto. `Success` lleva la lista de tareas, que cambia cada vez.">
     <Opcion>Porque los `object` cargan más rápido</Opcion>
     <Opcion correcta>Porque `Success` lleva datos (la lista) y `Loading` no</Opcion>
@@ -454,6 +586,17 @@ when (state) {
     <Opcion correcta>Porque `_state` empieza en `Loading` y nadie publica `Initial`</Opcion>
     <Opcion>Porque el `when` la ignora al ser la última rama</Opcion>
   </Pregunta>
+  <Pregunta enunciado="En `TaskCreateScreen` del 27/11, ¿por qué `onBack()` va dentro de `LaunchedEffect(Unit)`?" explicacion="Llamado directamente en la rama, se ejecutaría en cada recomposición. `LaunchedEffect(Unit)` lanza su bloque una vez al entrar en la rama.">
+    <Opcion>Porque `onBack` es una función `suspend`</Opcion>
+    <Opcion correcta>Para que se ejecute una vez y no en cada recomposición</Opcion>
+    <Opcion>Porque `popBackStack()` solo se puede llamar desde una corrutina</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="En el login del 23/11, llega un `Result.failure` con `UserIsNotLoggedInException`. ¿Qué estado se publica?" explicacion="Solo `CredentialsNotValidException` lleva a `Error`. Que todavía no haya entrado nadie no es un error que enseñar: se publica `Initial`.">
+    <Opcion>`Error`</Opcion>
+    <Opcion correcta>`Initial`</Opcion>
+    <Opcion>`LogginIn`</Opcion>
+    <Opcion>`LoggedIn`</Opcion>
+  </Pregunta>
 </Quiz>
 
 <Flashcards titulo="Repaso: estados de pantalla">
@@ -463,6 +606,8 @@ when (state) {
   <Tarjeta frente="`is` en un `when`">Para las `class` (`is Estado.Success ->`). Los `object` se ponen sin `is`.</Tarjeta>
   <Tarjeta frente="Pantalla con estado y sin estado">La con estado tiene el ViewModel y decide qué pintar. La sin estado solo recibe datos y callbacks. En clase, dos funciones con el mismo nombre.</Tarjeta>
   <Tarjeta frente="`item { }` en `LazyColumn`">El bloque de `LazyColumn` es un `LazyListScope`. Para pintar un composable suelto hay que meterlo en `item { }`.</Tarjeta>
+  <Tarjeta frente="Navegar al cambiar el estado">En la rama del estado: `Created -> { LaunchedEffect(Unit) { onBack() } }`. Se ejecuta una vez y no en cada recomposición.</Tarjeta>
+  <Tarjeta frente="¿Cómo se rellenó `Error` en el login?">El ViewModel recoge un `Flow<Result<User>>` en el `init` y, si la excepción es `CredentialsNotValidException`, publica `LoginUiState.Error`.</Tarjeta>
   <Tarjeta frente="`TODO()`">Marca código pendiente. Compila (devuelve `Nothing`) pero lanza `NotImplementedError` si se ejecuta.</Tarjeta>
 </Flashcards>
 
@@ -524,7 +669,7 @@ Kotlin distingue las dos funciones por los parámetros: la llamada `NoteListScre
 </Ejercicio>
 
 <Ejercicio titulo="Que la rama Error llegue a usarse" dificultad="media">
-  Esto no se dio en clase. El repositorio de notas lee de una API y `readAll()` puede lanzar `IOException` si no hay conexión. Reescribe `load()` del `NoteListViewModel` para que publique `Error` con un mensaje cuando falle, y añade en la rama de error de la pantalla un botón "Reintentar".
+  Capturar la excepción en el ViewModel con `try`/`catch` para publicar `Error` no se dio en clase. El repositorio de notas lee de una API y `readAll()` puede lanzar `IOException` si no hay conexión. Reescribe `load()` del `NoteListViewModel` para que publique `Error` con un mensaje cuando falle, y añade en la rama de error de la pantalla un botón "Reintentar".
 
   <Pista>Rodea la llamada al repositorio con `try` y `catch (e: IOException)`.</Pista>
   <Pista>El botón solo tiene que llamar a `viewModel.load()`: la carga vuelve a publicar `Loading` y luego `Success` o `Error`.</Pista>
@@ -582,6 +727,7 @@ is NoteListScreenState.Error -> {
   <Termino nombre="Loading / Success / Error">Los estados típicos de una pantalla que carga datos. Solo puede estar en uno a la vez.</Termino>
   <Termino nombre="when exhaustivo">Un `when` que cubre todos los casos de la clase sellada. Si falta uno, no compila.</Termino>
   <Termino nombre="State hoisting">Separar la pantalla en una función con estado (con el ViewModel) y otra sin estado (solo parámetros).</Termino>
+  <Termino nombre="LaunchedEffect(Unit)">Ejecuta su bloque una vez al entrar en la composición. En clase, para navegar cuando el estado es `Created` o `LoggedIn`.</Termino>
   <Termino nombre="LazyListScope">El bloque de `LazyColumn`. Los composables sueltos van dentro de `item { }`.</Termino>
 </Glosario>
 

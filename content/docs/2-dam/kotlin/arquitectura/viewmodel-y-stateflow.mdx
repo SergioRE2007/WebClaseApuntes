@@ -6,7 +6,7 @@ icon: Activity
 
 import { StateFlowIgualdad } from '@/components/temas/arquitectura/stateflow-igualdad';
 
-El **ViewModel** es la clase que guarda el estado de una pantalla. La pantalla lo lee para pintarse y le avisa de lo que hace el usuario. En clase se llegó a él en dos pasos: el 07/10, con el TipCalculator, se sacó el estado del composable a un ViewModel; el 16/10 y el 23/10, en la ToDoApp, ese estado pasó a ser un `StateFlow` que la pantalla **observa**.
+El **ViewModel** es la clase que guarda el estado de una pantalla. La pantalla lo lee para pintarse y le avisa de lo que hace el usuario. En clase se llegó a él en dos pasos: el 07/10, con el TipCalculator, se sacó el estado del composable a un ViewModel; el 16/10 y el 23/10, en la ToDoApp, ese estado pasó a ser un `StateFlow` que la pantalla **observa**. Después vinieron `stateIn` (09/11) y recoger un flujo en el `init` (23/11).
 
 <Callout type="idea" title="Lo que vas a aprender">
   - Por qué el estado sale del composable y se va a un ViewModel.
@@ -476,7 +476,7 @@ fun loadTask() {
 | --- | --- | --- |
 | Composable, sin Hilt | `viewModel: TipCalculatorViewModel = TipCalculatorViewModel()` (no conviene, ver arriba) | 07/10 |
 | Composable, con Hilt | `viewModel: TaskListViewModel = hiltViewModel()` como parámetro con valor por defecto | 09/10 y siguientes |
-| Activity, con Hilt | `val viewModel: MainViewModel by viewModels()` | 13/11 |
+| Activity, con Hilt | `val viewModel: MainViewModel by viewModels()` | 13/11, 23/11 |
 
 El 13/11 (proyecto Room, pantalla de Splash) se pidió el ViewModel desde la `MainActivity`, no desde un composable. Primero se escribió `val viewModel = viewModels()`, que da error: `viewModels()` es un **delegado** y hay que usarlo con `by`, y además hay que decir el tipo.
 
@@ -488,9 +488,48 @@ class MainActivity : ComponentActivity() {
 }
 ```
 
+### Recoger un flujo en la Activity
+
+<DeClase fecha="23/11" proyecto="ToDoOfflineFirst" nota="se ve al depurar" />
+
+`onCreate` no es un composable, así que ahí no se puede llamar a `collectAsStateWithLifecycle()`. En ToDoOfflineFirst se hace con `repeatOnLifecycle`:
+
+```kotlin title="MainActivity.kt (23/11, fragmento)"
+@AndroidEntryPoint
+class MainActivity : ComponentActivity() {
+    private val viewModel: AppViewModel by viewModels()
+    override fun onCreate(savedInstanceState: Bundle?) {
+        var darkTheme by mutableStateOf(
+            false
+        )
+        val splashScreen = installSplashScreen()
+        super.onCreate(savedInstanceState)
+        splashScreen.setKeepOnScreenCondition { viewModel.appState.value.shouldKeepSplash() }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.appState.collect {
+                    when(it) {
+                        is AppUiState.Loaded -> {
+                            darkTheme = it.darkMode
+                        }
+                        AppUiState.Loading -> {}
+                    }
+                }
+            }
+        }
+        enableEdgeToEdge()
+        // ...
+```
+
+`repeatOnLifecycle(STARTED)` recoge mientras la Activity está al menos en `STARTED`, se para al bajar de ahí y vuelve a empezar al volver.
+
+<NoSeVio titulo="AppViewModel, AppUiState y el tema">
+  No se abren `AppViewModel` ni `AppUiState`, y no se ve qué recibe `AppTheme(...)`.
+</NoSeVio>
+
 ## Otra forma de construir el estado: `stateIn`
 
-<DeClase fecha="09/11, 18/11" proyecto="PokeApp2627 y ToDoOfflineFirst" />
+<DeClase fecha="09/11, 16/11, 18/11" proyecto="PokeApp2627 y ToDoOfflineFirst" />
 
 Cuando el repositorio ya da un `Flow` que avisa de los cambios, el ViewModel no necesita un `MutableStateFlow` ni un `init`: transforma ese `Flow` y lo convierte en `StateFlow` con `stateIn`. Es lo que se hizo en la pantalla de ajustes del 18/11:
 
@@ -504,7 +543,7 @@ class SettingsViewModel @Inject constructor(
         .map<Boolean, SettingsUiState> { SettingsUiState(it) }
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+            started = SharingStarted.WhileSubscribed(5_000L),
             initialValue = SettingsUiState()
         )
 
@@ -525,7 +564,141 @@ data class SettingsUiState(
 - Los eventos siguen siendo funciones (`changeMode`) que lanzan una corrutina.
 - Aquí el estado no es una clase sellada, sino una `data class` con valores por defecto, como en el TipCalculator.
 
+El 16/11, la lista de ToDoOfflineFirst usa el mismo patrón con una clase sellada:
+
+```kotlin title="features/task/ui/TaskListViewModel.kt (16/11, fragmento)"
+val uiState: StateFlow<TaskListUiState> =
+    _repository.tasks.map<List<Task>, TaskListUiState> {
+        TaskListUiState.Loaded(it)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = TaskListUiState.Initial
+    )
+```
+
 `Flow`, `map` y `stateIn` se explican a fondo en [Flow y stateIn](/docs/2-dam/kotlin/datos/flow-y-statein). Para la arquitectura, quédate con que **los dos patrones acaban igual**: un `StateFlow` público que la pantalla recoge con `collectAsStateWithLifecycle()`.
+
+## Recoger un flujo en el `init`
+
+<DeClase fecha="23/11" proyecto="ToDoOfflineFirst" nota="LoginViewModel" />
+
+El estado del login depende de **dos cosas**: lo que publica el repositorio (quién ha entrado) y lo que hace el propio ViewModel (está entrando). En clase se usó un `MutableStateFlow` y se recogió el flujo del repositorio en el `init`:
+
+<Recorrido
+  titulo="features/auth/ui/LoginViewModel.kt (23/11)"
+  lenguaje="kotlin"
+  codigo={`@HiltViewModel
+class LoginViewModel @Inject constructor(
+    private val repository: AuthRepository,
+): ViewModel() {
+
+    private val _uiState = MutableStateFlow<LoginUiState>(LoginUiState.Initial)
+    val uiState = _uiState.asStateFlow()
+
+    val emailTextFieldState = TextFieldState()
+    val passwordTextFieldState = TextFieldState()
+
+    init {
+        viewModelScope.launch {
+            repository.user.collect {
+                result ->
+                    if (result.isSuccess) {
+                        _uiState.value = LoginUiState.LoggedIn(result.getOrNull()!!)
+                    }
+                    else {
+                        if (result.exceptionOrNull()!! is CredentialsNotValidException)
+                            _uiState.value = LoginUiState.Error("Errrorrrr!!!")
+                        else
+                            _uiState.value = LoginUiState.Initial
+                    }
+            }
+        }
+    }
+
+    fun login() {
+        viewModelScope.launch {
+            _uiState.value = LoginUiState.LogginIn
+            val email = emailTextFieldState.text.toString()
+            val password = passwordTextFieldState.text.toString()
+            repository.login(email,password)
+        }
+    }
+}`}
+>
+  <Paso lineas="6-7" titulo="La backing property de siempre">
+    Aquí `uiState` guarda el resultado de `asStateFlow()` y no usa `get()`. Para la pantalla es lo mismo.
+  </Paso>
+  <Paso lineas="12-14" titulo="collect es suspend">
+    Primero se escribió `repository.user.collect { }` directamente en el `init`. `collect` es `suspend`, así que se metió en `viewModelScope.launch`.
+  </Paso>
+  <Paso lineas="15-24" titulo="De Result a estado">
+    Cada `Result<User>` que llega se traduce a un estado. Solo las credenciales malas llevan a `Error`.
+  </Paso>
+  <Paso lineas="29-36" titulo="login() no devuelve nada">
+    Publica `LogginIn` y llama al repositorio. El resultado no vuelve por aquí: llega por el flujo que se recoge en el `init`.
+  </Paso>
+</Recorrido>
+
+- <Dudoso nota="El número de erres no se distingue bien.">`"Errrorrrr!!!"`</Dudoso> es el texto que se dejó. Encima del `if` quedó comentada la línea `//val message = result.exceptionOrNull()!!.message` de la versión que se caía, que aquí se omite.
+- `Result`, las excepciones y las pantallas están en [Login y sesión](/docs/2-dam/kotlin/arquitectura/login-y-sesion).
+
+| Patrón de clase | Dónde se usó |
+| --- | --- |
+| `map` + `stateIn` | El estado sale **solo** del flujo del repositorio (lista, ajustes). |
+| `MutableStateFlow` + `collect` en el `init` | Además del flujo, el ViewModel publica estados propios (`LogginIn`). |
+
+### Una llamada de red en el `init`
+
+<DeClase fecha="25/11" proyecto="ToDoOfflineFirst" />
+
+Para probar que el token viajaba, `TaskListViewModel` llamó a la API en su `init`:
+
+<Comparar titulo="Llamar a la red al crear el ViewModel">
+  <Lado tipo="evitar">
+
+```kotlin
+init {
+    viewModelScope.launch {
+        authRepository.search()
+    }
+}
+```
+
+Sin `try`/`catch`: si no hay conexión, Retrofit lanza una excepción y la app se cae.
+
+  </Lado>
+  <Lado tipo="bien">
+
+```kotlin
+init {
+    viewModelScope.launch {
+        try {
+            authRepository.search()
+        } catch (e: IOException) {
+            Log.e("TaskListViewModel", "No hay conexión", e)
+        }
+    }
+}
+```
+
+<NoDadoEnClase inline /> Se captura el fallo de red (`java.io.IOException`). Lo normal sería además publicar un estado de error.
+
+  </Lado>
+</Comparar>
+
+## El estado puede ser de una librería
+
+<DeClase fecha="27/11, 30/11" proyecto="ToDoOfflineFirst" nota="CameraViewModel" />
+
+El estado de una pantalla no tiene por qué ser una clase tuya. En la cámara es un `SurfaceRequest` de CameraX, nulo hasta que hay vista previa:
+
+```kotlin title="CameraViewModel.kt (27/11, fragmento)"
+private val _uiState = MutableStateFlow<SurfaceRequest?>(null)
+val uiState: StateFlow<SurfaceRequest?> = _uiState.asStateFlow()
+```
+
+La pantalla pinta la imagen de la cámara dentro de un `uiState?.let { }`, así que mientras es `null` no la pinta. El resto está en [CameraX](/docs/2-dam/kotlin/multimedia/camerax).
 
 ## Practica
 
@@ -544,7 +717,7 @@ data class SettingsUiState(
 }`}
 />
 
-<Quiz titulo="Test: ViewModel y StateFlow" descripcion="8 preguntas">
+<Quiz titulo="Test: ViewModel y StateFlow" descripcion="10 preguntas">
   <Pregunta enunciado="En el TipCalculator del 07/10, ¿por qué el Switch no cambiaba al pulsarlo?" explicacion="`_state` era una variable normal. Reasignarla no avisa a Compose, así que la pantalla no se vuelve a pintar. Hace falta un estado observable, como un `StateFlow`.">
     <Opcion>Porque faltaba `@Composable` en el ViewModel</Opcion>
     <Opcion correcta>Porque `_state` era una variable normal y Compose no se entera de que cambia</Opcion>
@@ -579,6 +752,16 @@ data class SettingsUiState(
     <Opcion>`val viewModel = viewModels()`</Opcion>
     <Opcion>`val viewModel = MainViewModel()`</Opcion>
   </Pregunta>
+  <Pregunta enunciado="En el `init` de `LoginViewModel`, ¿por qué `repository.user.collect { }` va dentro de `viewModelScope.launch`?" explicacion="`collect` es una función `suspend` y el `init` no lo es, así que hay que lanzar una corrutina.">
+    <Opcion correcta>Porque `collect` es `suspend` y `init` no</Opcion>
+    <Opcion>Porque `collect` solo funciona en el hilo principal</Opcion>
+    <Opcion>Porque `user` es privado</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="El 23/11, ¿cómo se entera `LoginViewModel` de que el login ha ido bien?" explicacion="`repository.login()` no devuelve nada: cambia el flujo `user`, que el ViewModel recoge en su `init`.">
+    <Opcion>Por el valor que devuelve `repository.login()`</Opcion>
+    <Opcion correcta>Por el flujo `repository.user`, que recoge en el `init`</Opcion>
+    <Opcion>Porque la pantalla se lo dice con un callback</Opcion>
+  </Pregunta>
 </Quiz>
 
 <Flashcards titulo="Repaso: ViewModel y StateFlow">
@@ -589,6 +772,8 @@ data class SettingsUiState(
   <Tarjeta frente="¿Cuándo emite un StateFlow?">Solo si el valor nuevo es distinto del anterior según `equals`. Asignar la misma lista modificada no emite.</Tarjeta>
   <Tarjeta frente="`viewModel::onCreate`">Referencia a función: pasa la función sin llamarla. Equivale a `{ viewModel.onCreate() }`.</Tarjeta>
   <Tarjeta frente="`TextFieldState` en el ViewModel">El estado de un campo de texto. La pantalla lo enlaza con `OutlinedTextField(state = ...)` y se lee con `.text.toString()`.</Tarjeta>
+  <Tarjeta frente="Recoger un flujo en el `init`">`init { viewModelScope.launch { repository.user.collect { ... } } }`. En clase, en el login (23/11), que además publica estados propios.</Tarjeta>
+  <Tarjeta frente="Recoger un flujo en la Activity">`lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { flow.collect { } } }` (23/11).</Tarjeta>
   <Tarjeta frente="`stateIn`">Convierte un `Flow` en `StateFlow` con un ámbito (`viewModelScope`), una política (`WhileSubscribed(5_000L)`) y un valor inicial.</Tarjeta>
 </Flashcards>
 

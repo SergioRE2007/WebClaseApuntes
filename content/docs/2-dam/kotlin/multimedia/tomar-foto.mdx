@@ -1,0 +1,405 @@
+---
+title: "Hacer la foto y guardarla con MediaStore"
+description: "El botón de la cámara en marcha: ImageCapture, takePhoto con ContentValues y MediaStore, OnImageSavedCallback, el try/catch de bindCamera y la comprobación en el Logcat. Clase del 30/11."
+icon: ImageDown
+---
+
+El 27/11 la pantalla de la cámara enseñaba la imagen y tenía un botón que no hacía nada (mira [CameraX](/docs/2-dam/kotlin/multimedia/camerax)). El 30/11 el botón ya **hace la foto** y la guarda con `MediaStore`, el almacén de fotos, vídeos y audio que comparten las apps de Android.
+
+<DeClase fecha="30/11" proyecto="ToDoOfflineFirst" rama="login" nota="el código ya está escrito y no cambia durante la grabación" />
+
+<Callout type="idea" title="Lo que vas a aprender">
+  - Describir un archivo nuevo con `ContentValues`.
+  - Decir dónde se guarda con `OutputFileOptions`.
+  - Hacer la foto con `takePicture` y responder en un callback.
+  - Comprobar el resultado filtrando el Logcat.
+</Callout>
+
+## El caso de uso de captura
+
+Es del 27/11 y es la base de todo lo demás:
+
+```kotlin title="features/task/ui/CameraViewModel.kt"
+private val captureUseCase = ImageCapture.Builder()
+    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+    .build()
+```
+
+Para que `takePicture` funcione, `captureUseCase` tiene que estar **asociado** en `bindToLifecycle`, igual que `previewUseCase`. Sin eso, la foto da error (explicación añadida).
+
+## `takePhoto()`
+
+<Recorrido
+  titulo="features/task/ui/CameraViewModel.kt (30/11)"
+  lenguaje="kotlin"
+  codigo={`fun takePhoto() {
+    val resolver = context.contentResolver
+    val now = SimpleDateFormat("HH:mm:ss").format(System.currentTimeMillis())
+
+    val filename = "pic_\${now}.jpg"
+    val newPhoto = ContentValues().apply {
+        put(MediaStore.Images.Media.DISPLAY_NAME,filename)
+        put(MediaStore.Images.Media.MIME_TYPE,"image/jpeg")
+    }
+    val outputOptions = ImageCapture.OutputFileOptions.Builder(
+        resolver,
+        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+        newPhoto)
+        .build()
+    captureUseCase.takePicture(
+        outputOptions,
+        context.mainExecutor,
+        object: ImageCapture.OnImageSavedCallback {
+            override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                // La imagen se ha capturado
+                Log.d("TAG","Imagen guardada ")
+            }
+
+            override fun onError(exception: ImageCaptureException) {
+                // No se ha podido guardar
+                Log.e("TAG","No se ha podido guardar")
+            }
+        }
+
+    )
+
+}`}
+>
+  <Paso lineas="2" titulo="El ContentResolver">
+    Es la puerta a los datos que comparten las apps, como las fotos de `MediaStore`.
+  </Paso>
+  <Paso lineas="3-5" titulo="El nombre del archivo">
+    La hora actual con formato y una plantilla de cadena: algo como `pic_14:26:39.jpg`.
+  </Paso>
+  <Paso lineas="6-9" titulo="ContentValues">
+    Los datos de la foto nueva, en pares clave y valor: el nombre (`DISPLAY_NAME`) y el tipo (`MIME_TYPE`). `apply` devuelve el propio objeto.
+  </Paso>
+  <Paso lineas="10-14" titulo="Dónde se guarda">
+    `OutputFileOptions` junta el `resolver`, la colección (`EXTERNAL_CONTENT_URI`, las imágenes) y los valores.
+  </Paso>
+  <Paso lineas="15-17" titulo="Hacer la foto">
+    `takePicture` no espera: vuelve enseguida y avisa después. El segundo argumento es **dónde** se ejecuta el aviso. Con `context.mainExecutor`, en el hilo principal.
+  </Paso>
+  <Paso lineas="18-28" titulo="El callback">
+    `object: ImageCapture.OnImageSavedCallback` crea un **objeto anónimo**, como la clase anónima de Java. Una función para cuando sale bien y otra para cuando falla.
+  </Paso>
+</Recorrido>
+
+- La etiqueta del log se ha cambiado aquí por `"TAG"` por privacidad. Es lo único cambiado.
+- El import de <Dudoso nota="Puede ser java.text o android.icu.text: no se ve.">`SimpleDateFormat`</Dudoso> no se ve.
+- El IDE marca `SimpleDateFormat("HH:mm:ss")` en amarillo. El texto del aviso no se lee; lo probable es que sea por <Dudoso>la falta de `Locale`</Dudoso>.
+
+## `bindCamera` con `try`/`catch`
+
+Respecto al 27/11 cambian tres cosas: el `try`/`catch`, los argumentos con nombre y los comentarios, que se dejan como en clase.
+
+```kotlin title="features/task/ui/CameraViewModel.kt (30/11)"
+// Método que nos permite asociar la camara al ciclo de vida
+// lifeCycleOwner (será el del composable que muestra la camara
+fun bindCamera(lifeCycleOwner: LifecycleOwner) {
+    viewModelScope.launch {
+        // CameraProvider es la API simplificada de la camara
+        // Es una abstracción para comunicarnos con la camara y conocer el estado
+        // o la información
+        // awaitInstance es una función suspendible que captura la camara cuando este disponible
+        try {
+            val cameraProvider = ProcessCameraProvider.awaitInstance(context)
+
+            // CameraSelector nos permite decidir que camara se usa (trasera o delantera)
+            val cameraSelector = CameraSelector.Builder()
+                .requireLensFacing(CameraSelector.LENS_FACING_BACK)
+                .build()
+            // Liberamos todos los casos asociados
+            cameraProvider.unbindAll()
+            // Volvemos a asociar los casos de uso al ciclo de vida que nos han pasado
+            cameraProvider.bindToLifecycle(
+                lifecycleOwner = lifeCycleOwner,
+                cameraSelector = cameraSelector,
+                previewUseCase, captureUseCase
+            )
+        } catch (_: InitializationException) {
+
+        }
+    }
+
+}
+```
+
+- El `_` indica que la excepción no se va a usar.
+- Los dos casos de uso van seguidos porque `useCases` es un `vararg`.
+- El import de <Dudoso nota="No se ve. Con CameraX sería androidx.camera.core.InitializationException.">`InitializationException`</Dudoso> no se ve.
+
+## El botón
+
+En la pantalla, respecto al 27/11, solo cambia el `onClick`:
+
+```kotlin title="features/task/ui/TaskCameraScreen.kt (30/11)"
+FilledIconButton(
+    onClick = viewModel::takePhoto,
+    modifier = Modifier.size(64.dp)
+
+) {
+    Icon(camera, contentDescription = "Camera")
+}
+```
+
+`viewModel::takePhoto` es una **referencia a función**: como `takePhoto` no recibe nada y no devuelve nada, vale como `() -> Unit`. Es lo mismo que escribir `{ viewModel.takePhoto() }`.
+
+## Comprobarlo en el Logcat
+
+Se filtra por la etiqueta del `Log.d` y queda una sola línea:
+
+```text title="Logcat"
+2026-11-30 14:26:39.343 18282-18282 TAG  com.turingalan.todoofflinefirst  D  Imagen guardada
+```
+
+La `D` es el nivel *debug*, el de `Log.d`. Si hubiera fallado, saldría una `E`, la de `Log.e`.
+
+<Flujo
+  titulo="Del botón al archivo"
+  nodos={["Pantalla", "ViewModel", "ImageCapture", "MediaStore"]}
+>
+  <Mensaje de="Pantalla" a="ViewModel" titulo="takePhoto()">
+    El usuario pulsa el botón redondo.
+  </Mensaje>
+  <Mensaje de="ViewModel" a="ViewModel" titulo="ContentValues y OutputFileOptions">
+    Prepara el nombre, el tipo y la colección donde se guarda.
+  </Mensaje>
+  <Mensaje de="ViewModel" a="ImageCapture" titulo="takePicture(...)">
+    Pide la foto y sigue. No espera al resultado.
+  </Mensaje>
+  <Mensaje de="ImageCapture" a="MediaStore" titulo="Guarda el JPEG">
+    La foto se escribe como una imagen nueva de la colección.
+  </Mensaje>
+  <Mensaje de="ImageCapture" a="ViewModel" tipo="respuesta" titulo="onImageSaved">
+    El callback se ejecuta en el hilo principal y escribe «Imagen guardada» en el Logcat.
+  </Mensaje>
+</Flujo>
+
+<NoSeVio titulo="Qué se hace con la foto">
+  No se ve la foto en la galería ni qué se hace después: ni leer la `Uri` de `outputFileResults`, ni guardarla en la tarea, ni volver con `onBack`. Solo consta el log.
+</NoSeVio>
+
+## Para no copiarlo sin pensar
+
+<Comparar titulo="El nombre del archivo">
+  <Lado tipo="evitar">
+
+```kotlin
+val now = SimpleDateFormat("HH:mm:ss").format(System.currentTimeMillis())
+val filename = "pic_${now}.jpg"
+```
+
+Solo lleva la hora, así que se repite de un día para otro, y `:` no es válido en todos los sistemas de archivos.
+
+  </Lado>
+  <Lado tipo="bien">
+
+```kotlin
+import java.text.SimpleDateFormat
+import java.util.Locale
+
+val now = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())
+val filename = "pic_${now}.jpg"
+```
+
+Fecha completa, sin `:` y con `Locale` fijo, para que el nombre no dependa del idioma del móvil.
+
+  </Lado>
+</Comparar>
+
+<Comparar titulo="El error de la foto">
+  <Lado tipo="evitar">
+
+```kotlin
+override fun onError(exception: ImageCaptureException) {
+    Log.e("TAG","No se ha podido guardar")
+}
+```
+
+No se usa `exception`, así que no hay forma de saber qué ha pasado. La etiqueta se escribe a mano en cada llamada.
+
+  </Lado>
+  <Lado tipo="bien">
+
+```kotlin
+// Fuera de la clase
+private const val TAG = "CameraViewModel"
+
+// En el callback
+override fun onError(exception: ImageCaptureException) {
+    Log.e(TAG, "No se ha podido guardar", exception)
+}
+```
+
+El tercer argumento escribe la causa en el Logcat. La etiqueta es una constante.
+
+  </Lado>
+</Comparar>
+
+<Comparar titulo="El catch vacío">
+  <Lado tipo="evitar">
+
+```kotlin
+} catch (_: InitializationException) {
+
+}
+```
+
+Si la cámara no arranca, no sale el visor y no queda ni un log. Además, hay fallos que no son de este tipo.
+
+  </Lado>
+  <Lado tipo="bien">
+
+```kotlin
+} catch (e: InitializationException) {
+    Log.e(TAG, "No se ha podido iniciar la cámara", e)
+} catch (e: IllegalArgumentException) {
+    Log.e(TAG, "No se puede usar la cámara pedida", e)
+}
+```
+
+Se registra la causa. `bindToLifecycle` lanza `IllegalArgumentException` si el dispositivo no tiene la cámara que pide el `CameraSelector`, por ejemplo uno sin cámara trasera. Aquí `InitializationException` es la de `androidx.camera.core`. Lo siguiente sería poner un estado de error que vea el usuario.
+
+  </Lado>
+</Comparar>
+
+El `modifier` repetido, las dos `Column`, `onBack` sin usar y el comentario «o cambia el lente» siguen igual que el 27/11: están en [CameraX](/docs/2-dam/kotlin/multimedia/camerax).
+
+## La `Uri` de la foto y los móviles antiguos <NoDadoEnClase inline />
+
+<NoDadoEnClase>
+  - `outputFileResults.savedUri` da la `Uri` de la foto guardada (puede ser `null`). Con ella se puede enseñar o guardar en la tarea.
+  - Desde **Android 10** (API 29) una app guarda sus propias fotos en `MediaStore` sin pedir permiso de almacenamiento. En versiones anteriores hace falta `WRITE_EXTERNAL_STORAGE`.
+  - `context.mainExecutor` existe desde la API 28. Si tu `minSdk` es menor, usa `ContextCompat.getMainExecutor(context)`.
+  - En ToDoOfflineFirst `minSdk` es 35 (se ve el 16/11), así que en ese proyecto no hacen falta ni ese permiso ni `ContextCompat`.
+</NoDadoEnClase>
+
+## Practica
+
+<CompletarCodigo
+  titulo="Los datos de la foto"
+  enunciado="Completa los valores y las opciones de guardado."
+  lenguaje="kotlin"
+  codigo={`val newPhoto = [[ContentValues]]().apply {
+    put(MediaStore.Images.Media.[[DISPLAY_NAME]], filename)
+    put(MediaStore.Images.Media.MIME_TYPE, "[[image/jpeg]]")
+}
+val outputOptions = ImageCapture.[[OutputFileOptions]].Builder(
+    context.[[contentResolver]],
+    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+    newPhoto
+).build()`}
+/>
+
+<Quiz titulo="Test: hacer la foto">
+  <Pregunta enunciado="¿Para qué sirve `ContentValues` en `takePhoto()`?" explicacion="Guarda pares clave y valor: el nombre y el tipo MIME de la foto nueva.">
+    <Opcion>Para guardar los bytes de la imagen</Opcion>
+    <Opcion correcta>Para describir la foto: nombre y tipo</Opcion>
+    <Opcion>Para elegir la cámara</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="¿Qué hace `context.mainExecutor` en `takePicture`?" explicacion="Indica dónde se ejecuta el callback: en el hilo principal.">
+    <Opcion>Hace que la foto se guarde en el hilo principal</Opcion>
+    <Opcion correcta>Hace que el callback se ejecute en el hilo principal</Opcion>
+    <Opcion>Espera a que la foto se guarde</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="¿Qué es `object: ImageCapture.OnImageSavedCallback` con su cuerpo entre llaves?" explicacion="Un objeto anónimo que implementa la interfaz, como la clase anónima de Java.">
+    <Opcion>Un singleton con nombre</Opcion>
+    <Opcion correcta>Un objeto anónimo que implementa la interfaz</Opcion>
+    <Opcion>Un `companion object`</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="¿Qué es nuevo del 30/11 respecto al 27/11?" explicacion="`setCaptureMode` y `captureUseCase` en `bindToLifecycle` ya estaban el 27/11.">
+    <Opcion correcta>`takePhoto()`</Opcion>
+    <Opcion correcta>El `try`/`catch` de `bindCamera`</Opcion>
+    <Opcion>`setCaptureMode(...)`</Opcion>
+    <Opcion>`captureUseCase` en `bindToLifecycle`</Opcion>
+  </Pregunta>
+  <Pregunta tipo="vf" enunciado="`onClick = viewModel::takePhoto` hace lo mismo que pasar una lambda que llame a `viewModel.takePhoto()`." respuesta={true} explicacion="Es una referencia a función que vale como `() -> Unit`." />
+  <Pregunta tipo="vf" enunciado="En clase se ve cómo la foto queda asociada a la tarea." respuesta={false} explicacion="Solo consta el log «Imagen guardada»." />
+  <Pregunta enunciado="¿Por qué el nombre `pic_14:26:39.jpg` no es buena idea?" explicacion="Solo lleva la hora y usa un carácter que no vale en todos los sistemas de archivos.">
+    <Opcion correcta>Se puede repetir de un día para otro</Opcion>
+    <Opcion correcta>`:` no es válido en todos los sistemas de archivos</Opcion>
+    <Opcion>No puede acabar en `.jpg`</Opcion>
+  </Pregunta>
+</Quiz>
+
+<Flashcards titulo="Repaso: hacer la foto">
+  <Tarjeta frente="`ImageCapture`">Caso de uso de CameraX que hace la foto.</Tarjeta>
+  <Tarjeta frente="`CAPTURE_MODE_MINIMIZE_LATENCY`">Prioriza que la foto salga rápido.</Tarjeta>
+  <Tarjeta frente="Los tres argumentos de `takePicture`">Opciones de salida, executor del callback y callback.</Tarjeta>
+  <Tarjeta frente="`MediaStore`">El almacén de imágenes, vídeo y audio que comparten las apps.</Tarjeta>
+  <Tarjeta frente="`EXTERNAL_CONTENT_URI`">La `Uri` de la colección donde se guarda la foto.</Tarjeta>
+  <Tarjeta frente="`catch (_: X)`">El `_` dice que la excepción no se usa. Con el bloque vacío, esconde el error.</Tarjeta>
+  <Tarjeta frente="Cómo se comprobó en clase">Filtrando el Logcat por la etiqueta: «Imagen guardada».</Tarjeta>
+</Flashcards>
+
+## Ejercicios
+
+<Ejercicio titulo="Elegir la carpeta" dificultad="media">
+  Haz que las fotos se guarden en `Pictures/ToDo`. No salió en clase: `MediaStore` tiene la columna `RELATIVE_PATH`, desde la API 29.
+
+  <Pista>Es otro `put` en el `ContentValues`, dentro de un `if` con la versión.</Pista>
+
+  <Solucion>
+
+```kotlin
+val newPhoto = ContentValues().apply {
+    put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+    put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/ToDo")
+    }
+}
+```
+
+  `Build` es de `android.os`. `Q` es Android 10 (API 29). Si tu `minSdk` es 29 o más (en ToDoOfflineFirst es 35), el `if` sobra.
+
+  </Solucion>
+</Ejercicio>
+
+<Ejercicio titulo="Que el usuario se entere" dificultad="dificil">
+  En clase el resultado solo va al Logcat. Publica un mensaje en un segundo `StateFlow` del ViewModel y enséñalo en la pantalla, dentro de la segunda `Column`, encima del botón.
+
+  <Pista>El callback corre en el hilo principal y puede cambiar el `value` de un `MutableStateFlow`.</Pista>
+  <Pista>El mensaje empieza en `null`: en la pantalla, `?.let`.</Pista>
+
+  <Solucion>
+
+```kotlin
+// CameraViewModel
+private val _mensaje = MutableStateFlow<String?>(null)
+val mensaje: StateFlow<String?> = _mensaje.asStateFlow()
+
+// En el callback de takePicture
+override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+    _mensaje.value = "Foto guardada"
+}
+
+override fun onError(exception: ImageCaptureException) {
+    Log.e("CameraViewModel", "No se ha podido guardar", exception)
+    _mensaje.value = "No se ha podido guardar la foto"
+}
+```
+
+```kotlin
+// TaskCameraScreen, al principio
+val mensaje by viewModel.mensaje.collectAsStateWithLifecycle()
+
+// En la segunda Column, antes del FilledIconButton
+mensaje?.let { Text(it) }
+```
+
+  </Solucion>
+</Ejercicio>
+
+## Resumen
+
+<Glosario titulo="Conceptos clave">
+  <Termino nombre="ImageCapture">Caso de uso que hace la foto. Tiene que estar en `bindToLifecycle`.</Termino>
+  <Termino nombre="ContentValues">Pares clave y valor que describen el archivo nuevo.</Termino>
+  <Termino nombre="ContentResolver">Puerta de acceso a los datos compartidos entre apps.</Termino>
+  <Termino nombre="MediaStore">Almacén compartido de imágenes, vídeos y audio.</Termino>
+  <Termino nombre="OnImageSavedCallback">Interfaz con `onImageSaved` y `onError`, que avisa del resultado.</Termino>
+</Glosario>
+
+<MarcarCompletado />

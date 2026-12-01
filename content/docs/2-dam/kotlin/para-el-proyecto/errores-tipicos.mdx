@@ -7,11 +7,11 @@ icon: Bug
 Cada error con el mensaje que sale (o lo que se ve), por qué pasa y qué hacer. Busca el mensaje con Ctrl+F o abre el grupo que te toque.
 
 <NoDadoEnClase>
-  Los errores marcados con **(salió en clase)** se vieron en clase, con su fecha. Dos más llevan una nota con lo que sí se vio (la anotación de la `Application` y el `minSdk 35`). El resto no salieron: son los típicos al hacer el proyecto, sobre todo al pasar de PokeAPI a tu propia API.
+  Los errores marcados con **(salió en clase)** se vieron en clase, con su fecha. Otros llevan una nota con lo que sí se vio (por ejemplo, la anotación de la `Application`, la `baseUrl` sin `/` o el `minSdk 35`). El resto no salieron: son los típicos al hacer el proyecto, sobre todo al pasar de PokeAPI a tu propia API.
 </NoDadoEnClase>
 
 <Callout type="idea" title="Antes de buscar aquí">
-  Lee el **primer** error de Build Output (los demás suelen ser consecuencia de ese), como se hizo en clase el 13/11. Si la app se cierra al ejecutar, el error está en el **Logcat**: filtra por `package:mine` (18/11) y busca la línea `Caused by:`.
+  Lee el **primer** error de Build Output (los demás suelen ser consecuencia de ese), como se hizo en clase el 13/11. Si la app se cierra al ejecutar, el error está en el **Logcat**: filtra por `package:mine` (16/11, 18/11) o por la etiqueta de tu `Log.d` (30/11) y busca la línea `Caused by:`. Comprueba que has elegido bien el **dispositivo** y mira la **hora**: el 16/11 y el 23/11 salían errores de ejecuciones antiguas.
 </Callout>
 
 ## Red y API
@@ -29,6 +29,8 @@ Cada error con el mensaje que sale (o lo que se ve), por qué pasa y qué hacer.
     Falta `<uses-permission android:name="android.permission.INTERNET" />` en el manifest, fuera de `<application>`.
   </Accordion>
   <Accordion title="IllegalArgumentException: baseUrl must end in /">
+    <DeClase fecha="26/10" proyecto="PokeApp2627" nota="se escribió la baseUrl sin / final; el mensaje no se ve" />
+
     La `baseUrl` de Retrofit tiene que acabar en `/`, y las rutas de `@GET` no deben empezar por `/`: `BASE_URL = "http://10.0.2.2:3000/"` y `@GET("api/productos")`.
   </Accordion>
   <Accordion title="Expected BEGIN_OBJECT but was BEGIN_ARRAY (o al revés)">
@@ -36,6 +38,9 @@ Cada error con el mensaje que sale (o lo que se ve), por qué pasa y qué hacer.
   </Accordion>
   <Accordion title="Los datos llegan, pero las propiedades salen null o 0">
     El nombre de la propiedad no es igual que en el JSON (por ejemplo, `imageUrl` y `image_url`). Se arregla con `@SerializedName("image_url")` encima de la propiedad, como el `front_default` de clase.
+  </Accordion>
+  <Accordion title="La app se cierra al quitar internet">
+    Retrofit lanza una `IOException` y nadie la captura. Le pasa al login y al `search()` de clase (23/11 y 25/11), que no llevan `try`/`catch`, aunque en clase no se probó sin red. Captura `IOException`, como en [Prácticas raras](/docs/2-dam/kotlin/para-el-proyecto/practicas-raras).
   </Accordion>
   <Accordion title="Todo va bien en debug, pero en release los DTO llegan vacíos">
     R8 renombra las propiedades al optimizar y Gson ya no las encuentra. Pon `@Keep` en los DTO o reglas de ProGuard para ellos.
@@ -61,18 +66,51 @@ Cada error con el mensaje que sale (o lo que se ve), por qué pasa y qué hacer.
   <Accordion title="[Dagger/DuplicateBindings]">
     Dos módulos dan lo mismo (por ejemplo, dos `@Provides` de `DataStore<Preferences>`). Deja solo uno.
   </Accordion>
+  <Accordion title="[Dagger/DependencyCycle] Found a dependency cycle (salió en clase)">
+    <DeClase fecha="25/11" proyecto="ToDoOfflineFirst" />
+
+    Para crear una cosa hace falta otra que, al final, necesita la primera. En clase, el `OkHttpClient` pedía el datasource del login, que pedía la API, que pedía `Retrofit`, que pedía el `OkHttpClient`. Sale al compilar, en `hiltJavaCompileDebug`, y apunta a un archivo generado que no se toca: lo útil es la lista de "is injected at", que es el recorrido.
+
+    Se arregló con `dagger.Lazy<SocietyApi>` en el datasource. Está en [OkHttp y el token](/docs/2-dam/kotlin/datos/okhttp-y-token). Lo mejor es quitar el ciclo: que los dos dependan de una clase aparte con la sesión, como en [Prácticas raras](/docs/2-dam/kotlin/para-el-proyecto/practicas-raras).
+  </Accordion>
+  <Accordion title="Unresolved reference 'get' on receiver of type 'Lazy' (salió en clase)">
+    <DeClase fecha="25/11" proyecto="ToDoOfflineFirst" />
+
+    El mensaje de clase decía `Lazy<SocietyApi>`. Falta `import dagger.Lazy`. Sin ese import, `Lazy` es el de Kotlin (el de `by lazy`), que no tiene `get()` sino `value`.
+  </Accordion>
+  <Accordion title="Con Lazy compila, pero la app se cierra al arrancar (salió en clase)">
+    <DeClase fecha="25/11" proyecto="ToDoOfflineFirst" />
+
+    Pasó al poner `Lazy<OkHttpClient>` en `provideRetrofit` y llamar ahí mismo a `client.get()`: se pide el objeto mientras todavía se está construyendo. El nombre de la excepción no se ve; por la traza repetida parece un <Dudoso>`StackOverflowError`</Dudoso>. `Lazy` solo sirve si `get()` se llama después, cuando ya está todo creado.
+  </Accordion>
 </Accordions>
 
 ## Room
 
 <Accordions type="multiple">
-  <Accordion title="Room cannot verify the data integrity. Looks like you've changed schema but forgot to update the version number">
+  <Accordion title="Room cannot verify the data integrity. Looks like you've changed schema but forgot to update the version number (salió en clase)">
+    <DeClase fecha="16/11" proyecto="ToDoOfflineFirst" nota="en el Logcat, un error del 13/11" />
+
+    Es una `IllegalStateException` que salta al abrir la base.
+
     Has cambiado una entidad y en el móvil sigue la base vieja. Sube `version` en `@Database` y añade una migración. En desarrollo, basta con desinstalar la app. Es justo la demostración que te pueden pedir en la defensa.
   </Accordion>
   <Accordion title="Errores de KSP con el SQL de una @Query (salió en clase)">
     <DeClase fecha="13/11" proyecto="Room" />
 
     Room comprueba las consultas al compilar. Los nombres de tablas no pueden ser parámetros: el `FROM :pokemon` de clase tenía que ser `FROM pokemon`. Los `:nombre` solo valen para valores (`WHERE id = :id`).
+  </Accordion>
+  <Accordion title="Abstract DAO function must be annotated with one and only one of the following annotations (salió en clase)">
+    <DeClase fecha="16/11" proyecto="PokeApp2627" nota="la primera letra del mensaje está cortada en la captura" />
+
+    Una función del DAO no lleva anotación (en clase, `observeAll()` sin `@Query`). Cada función abstracta necesita **una y solo una** de `@Insert`, `@Delete`, `@Query`, `@Update`, `@Upsert` o `@RawQuery`.
+  </Accordion>
+  <Accordion title="La primera vez funciona y en el segundo arranque la app se cierra (salió en clase)">
+    <DeClase fecha="16/11" proyecto="PokeApp2627" />
+
+    En el Logcat sale `Error was captured in composition` y `FATAL EXCEPTION: main`; la excepción concreta no se lee. El `init { runBlocking { refresh() } }` del repositorio volvía a descargar y guardar los mismos Pokémon con un `@Insert`. Lo probable es <Dudoso nota="Es una deducción: encaja con que con la tabla vacía funcione y al comentar el init también.">una clave primaria repetida</Dudoso>.
+
+    En clase se comentó el `init`, y entonces nadie llama a `refresh()`. Mejor `@Upsert` y `refresh()` desde el ViewModel, como en [Room como fuente de verdad](/docs/2-dam/kotlin/para-el-proyecto/offline-first).
   </Accordion>
   <Accordion title="Cannot have empty 'parentColumns' in @Relation">
     Estás usando Room 3 con la forma de Room 2. En Room 3 es `@Relation(parentColumns = ["id"], entityColumns = ["categoriaId"])`. Mira [Room con relaciones](/docs/2-dam/kotlin/para-el-proyecto/room-relaciones).
@@ -102,6 +140,26 @@ Cada error con el mensaje que sale (o lo que se ve), por qué pasa y qué hacer.
   <Accordion title="Unresolved reference: BuildConfig">
     Falta `buildConfig = true` en `buildFeatures`, o no has compilado después de añadir el `buildConfigField`.
   </Accordion>
+  <Accordion title="Duplicate class found (salió en clase)">
+    <DeClase fecha="27/11" proyecto="ToDoOfflineFirst" />
+
+    Falla en `:app:checkDebugDuplicateClasses`: la misma clase llega por dos dependencias. En clase, `camera-viewfinder-compose:1.0.0-alpha02`, puesta a mano, chocaba con las clases 1.7.0 que ya traen las demás de CameraX. Se arregla quitando la que sobra (en clase se comentó).
+  </Accordion>
+  <Accordion title="Class '...' is not abstract and does not implement abstract member (salió en clase)">
+    <DeClase fecha="25/11" proyecto="ToDoOfflineFirst" />
+
+    Has añadido una función a una interfaz y alguna clase que la implementa no la tiene. Pasó con `search()` en `AuthRemoteFakeLogin` y `AuthRemoteFirebase`. Impleméntala en todas; con `TODO("...")` compila, pero si se llama lanza `NotImplementedError`.
+  </Accordion>
+  <Accordion title="Function invocation 'toCamera()' expected. (salió en clase)">
+    <DeClase fecha="27/11" proyecto="ToDoOfflineFirst" />
+
+    Se pasó `camera = toCamera` dentro de `taskFeature` cuando `toCamera` todavía no era un parámetro: lo único con ese nombre era la función de extensión de `NavHostController`. Se arregla añadiendo el parámetro `toCamera: () -> Unit` y pasando `navController::toCamera` desde fuera.
+  </Accordion>
+  <Accordion title="Error running 'app'. No target device found (salió en clase)">
+    <DeClase fecha="27/11" proyecto="ToDoOfflineFirst" />
+
+    En Android Studio está elegido un dispositivo que no está disponible (en clase, el emulador en vez del móvil). Elige el bueno o arranca el emulador.
+  </Accordion>
   <Accordion title="KSP falla al sincronizar el proyecto">
     Usa la versión de KSP de clase (2.3.12). Las versiones antiguas, del tipo `2.0.21-1.0.28`, solo funcionan con una versión concreta de Kotlin.
   </Accordion>
@@ -123,10 +181,18 @@ Cada error con el mensaje que sale (o lo que se ve), por qué pasa y qué hacer.
 
     Se llama a `load()` dentro del composable, que se ejecuta en cada recomposición. Ponlo en el `init` del ViewModel. Mira [Prácticas raras](/docs/2-dam/kotlin/para-el-proyecto/practicas-raras).
   </Accordion>
+  <Accordion title="NullPointerException por message!! al abrir el login (salió en clase)">
+    <DeClase fecha="23/11" proyecto="ToDoOfflineFirst" />
+
+    El `message` de una excepción puede ser `null`. `UserIsNotLoggedInException` se crea sin mensaje y es el valor inicial, así que `message!!` cierra la app al arrancar. Distingue la excepción por su tipo (`is CredentialsNotValidException`) y, si usas el mensaje, `message ?: "texto"`. Está en [Login y sesión](/docs/2-dam/kotlin/arquitectura/login-y-sesion).
+  </Accordion>
+  <Accordion title="El login se queda cargando con la contraseña mal">
+    En el `AuthFirebase` de clase (23/11), el resultado de `runCatching` no se usa: si el login falla, el `Flow` no cambia y la pantalla sigue en `LogginIn`. Publica un `Result.failure` cuando falle. Está en [Firebase Auth](/docs/2-dam/kotlin/arquitectura/firebase-auth).
+  </Accordion>
   <Accordion title="La pantalla se queda en blanco al arrancar (salió en clase)">
     <DeClase fecha="09/11" proyecto="PokeApp2627" />
 
-    Carga de datos con `CoroutineScope(Dispatchers.IO).launch` en el `init` del repositorio. Usa `viewModelScope.launch` en el ViewModel y lee de un `Flow` que avise de los cambios, como en [Room como fuente de verdad](/docs/2-dam/kotlin/para-el-proyecto/offline-first).
+    Carga de datos con `CoroutineScope(Dispatchers.IO).launch` en el `init` del repositorio, sobre una fuente en memoria (no se ve la explicación de por qué). Usa `viewModelScope.launch` en el ViewModel y lee de un `Flow` que avise de los cambios, como en [Room como fuente de verdad](/docs/2-dam/kotlin/para-el-proyecto/offline-first).
   </Accordion>
 </Accordions>
 
@@ -164,12 +230,31 @@ Cada error con el mensaje que sale (o lo que se ve), por qué pasa y qué hacer.
     <Opcion correcta>Bajas el `minSdk`</Opcion>
     <Opcion>La versión de KSP</Opcion>
   </Pregunta>
+  <Pregunta enunciado="Al compilar sale `[Dagger/DependencyCycle]`. ¿Dónde miras?" explicacion='El archivo al que apunta es generado. Las líneas "is injected at" dicen quién pide a quién: son el recorrido del ciclo.'>
+    <Opcion>En el archivo generado, para corregirlo a mano</Opcion>
+    <Opcion correcta>En la lista de "is injected at"</Opcion>
+    <Opcion>En el manifest</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="Para romper un ciclo de Hilt usas `Lazy<SocietyApi>` y sale `Unresolved reference 'get'`. ¿Qué falta?" explicacion="Sin el import, `Lazy` es `kotlin.Lazy`, que tiene `value` y no `get()`.">
+    <Opcion>`@Singleton`</Opcion>
+    <Opcion correcta>`import dagger.Lazy`</Opcion>
+    <Opcion>`@GET` en la interfaz</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="KSP dice que una función del DAO `must be annotated with one and only one of the following annotations`. La función no lleva ninguna. ¿Qué haces?" explicacion="Toda función abstracta del DAO necesita exactamente una: `@Query`, `@Insert`, `@Update`, `@Delete`, `@Upsert` o `@RawQuery`.">
+    <Opcion>Le pones `suspend`</Opcion>
+    <Opcion correcta>Le pones la anotación que le falta</Opcion>
+    <Opcion>Subes `version` en `@Database`</Opcion>
+  </Pregunta>
+  <Pregunta tipo="vf" enunciado="`Duplicate class found` se arregla quitando la dependencia que sobra." respuesta={true} explicacion="La misma clase llega por dos dependencias. En clase se comentó `camera-viewfinder-compose` (27/11)." />
 </Quiz>
 
 <Flashcards titulo="Repaso: errores típicos">
   <Tarjeta frente="CLEARTEXT not permitted">Falta permitir `http` con `network_security_config.xml`.</Tarjeta>
   <Tarjeta frente="Failed to connect to localhost">En el emulador, `localhost` es el emulador. Usa `10.0.2.2`.</Tarjeta>
   <Tarjeta frente="NoSuchMethodException en un ViewModel">Falta `@HiltViewModel` o `@Inject constructor`, o se usa `viewModel()` en vez de `hiltViewModel()`.</Tarjeta>
+  <Tarjeta frente="DependencyCycle">A necesita B y B acaba necesitando A. Se rompe con `dagger.Lazy`, o mejor, sacando lo común a otra clase.</Tarjeta>
+  <Tarjeta frente="`kotlin.Lazy` y `dagger.Lazy`">El de Kotlin tiene `value` (el de `by lazy`); el de Dagger, `get()`. Para romper un ciclo de Hilt hace falta `import dagger.Lazy`.</Tarjeta>
+  <Tarjeta frente="Duplicate class found">La misma clase llega por dos dependencias. Quita la que sobra.</Tarjeta>
   <Tarjeta frente="FOREIGN KEY constraint failed (787)">Se guarda un hijo antes que su padre. Primero las categorías, luego los productos.</Tarjeta>
   <Tarjeta frente="Cannot have empty 'parentColumns'">Room 3 con la sintaxis de Room 2. `parentColumns = ["id"]`, en plural y con corchetes.</Tarjeta>
   <Tarjeta frente="Expected BEGIN_OBJECT but was BEGIN_ARRAY">El tipo de la función de Retrofit no coincide con el JSON (lista frente a objeto paginado).</Tarjeta>

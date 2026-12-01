@@ -4,22 +4,25 @@ description: Llamar desde el emulador a la API que corre en tu ordenador (10.0.2
 icon: Network
 ---
 
-En clase se llamó a **PokeAPI**, que está en internet y va por `https`. Tu API corre **en tu ordenador** y va por `http`, y eso cambia varias cosas. Además, si tu API tiene login, cada petición tiene que llevar el token. Esta página va de las dos cosas.
+En clase se llamó a **PokeAPI** y, desde el 23/11, a una API propia con login: las dos están en internet y van por `https`. Tu API corre **en tu ordenador** y va por `http`, y eso cambia varias cosas. Además, si tu API tiene login, cada petición tiene que llevar el token (en clase, el 25/11, con un interceptor). Esta página va de las dos cosas.
 
 <Callout type="idea" title="Lo que vas a aprender">
   - Por qué `localhost` no funciona desde el emulador y qué poner en su lugar.
   - Sacar la URL de la API a `build.gradle.kts` con `BuildConfig`.
   - Permitir `http` solo para tu ordenador.
   - Qué es un interceptor y cómo añade el token a todas las peticiones.
+  - Por qué el de clase daba un ciclo en Hilt y cómo no tenerlo.
 </Callout>
 
 ## Lo que se vio en clase
+
+### Retrofit en un módulo de Hilt
 
 <DeClase fecha="26/10" proyecto="PokeApp2627" nota="versión del 09/11" />
 
 Retrofit se creó en un módulo de Hilt con `@Provides`, con Gson para convertir el JSON:
 
-```kotlin title="NetworkModule.kt (26/10)"
+```kotlin title="NetworkModule.kt (versión del 09/11)"
 @Module
 @InstallIn(SingletonComponent::class)
 class NetworkModule {
@@ -46,9 +49,55 @@ Y en el manifest, el permiso de internet y la clase `Application`:
 <application android:name=".core.PokeApplication" ...>
 ```
 
-- La `baseUrl` se leyó <Dudoso nota='En las capturas del 26/10 se lee `https://pokeapi.co/api/v2` sin `/` final, con `@GET("/pokemon")`. Retrofit exige el `/` final, así que se ha escrito con él.'>sin `/` final</Dudoso> el 26/10. El 09/11 las rutas ya salen sin `/` inicial (`@GET("pokemon")`).
+- El 26/10 la `baseUrl` se escribió sin `/` final (`"https://pokeapi.co/api/v2"`) y las rutas con `/` inicial (`@GET("/pokemon")`). Es una práctica rara: Retrofit exige el `/` final.
+- El 09/11 las rutas ya salen sin `/` inicial (`@GET("pokemon")`), pero la `baseUrl` de ese día no se ve: el <Dudoso nota="Es una deducción: ese día la app ya carga datos y, sin la barra, Retrofit falla al crearse.">`/` final</Dudoso> de arriba está deducido. En la API propia del 23/11 sí se ve acabada en `/`.
 - `provideHttpClient()` devuelve `PokeApi`, no un cliente HTTP: el nombre engaña. Mira [Prácticas raras](/docs/2-dam/kotlin/para-el-proyecto/practicas-raras).
 - Lo de clase lo tienes entero en [Retrofit 3 con Gson: la capa remota](/docs/2-dam/kotlin/datos/retrofit).
+
+### El token con un interceptor
+
+<DeClase fecha="25/11" proyecto="ToDoOfflineFirst" rama="login" />
+
+Retrofit se construye con un `OkHttpClient` propio, y en él un **interceptor** añade la cabecera a cada petición. El token sale del usuario que ha entrado, que está en memoria:
+
+```kotlin title="NetworkModule.kt (25/11, fragmento)"
+@Provides
+@Singleton
+fun provideHttpClient(remote: AuthRemoteDatasource): OkHttpClient {
+
+    var user: User? = null
+    CoroutineScope(Dispatchers.Default).launch {
+        remote.user.collect {
+            result ->
+                if (result.isSuccess) {
+                    user = result.getOrNull()
+                }
+        }
+    }
+
+    return OkHttpClient.Builder().addInterceptor {
+        chain->
+            if (user != null) {
+                val newRequest = chain.request().newBuilder().addHeader(
+                    name = "Authorization",
+                    value = "Bearer ${user!!.token}"
+                ).build()
+                chain.proceed(newRequest)
+            }
+            else {
+                chain.proceed(chain.request())
+            }
+    }.build()
+}
+```
+
+- Retrofit recibe ese cliente con `.client(client)`.
+- La cabecera se escribió primero como `Authentication` y `Bearer:`. Lo correcto es `Authorization` y `Bearer <token>`, con un espacio y sin dos puntos.
+- **Al compilar salió `[Dagger/DependencyCycle]`.** El cliente necesita `AuthRemoteDatasource`, que es `SocietyRemoteDatasource`, que necesita `SocietyApi`, que necesita `Retrofit`, que necesita el cliente.
+- Se rompió con **`dagger.Lazy`** en el datasource: recibe `private val api: Lazy<SocietyApi>` y llama a `api.get().login(...)`. El import tiene que ser `dagger.Lazy`; si no, es el `Lazy` de Kotlin y sale `Unresolved reference 'get'`.
+- Antes se probó a poner el `Lazy` en `provideRetrofit` y llamar a `client.get()` allí mismo: compila, pero la app se cierra al arrancar (por la traza repetida parece un <Dudoso nota="El nombre de la excepción no se ve.">`StackOverflowError`</Dudoso>). `Lazy` solo sirve si `get()` se llama cuando ya está todo construido.
+
+Está entero en [OkHttp y el token](/docs/2-dam/kotlin/datos/okhttp-y-token).
 
 ## Llamar a tu API desde el emulador <NoDadoEnClase inline />
 
@@ -163,10 +212,10 @@ android {
 ## Mandar el token en cada petición <NoDadoEnClase inline />
 
 <NoDadoEnClase>
-  OkHttp y los interceptores no salieron en clase. Esta es la forma estándar.
+  El interceptor sí se dio el 25/11 (arriba). Lo que no salió es esta versión: leer el token de **DataStore**, el interceptor en su propia clase, `HttpLoggingInterceptor` y la URL en `BuildConfig`.
 </NoDadoEnClase>
 
-Retrofit no hace las peticiones él mismo: por debajo usa **OkHttp**. Un **interceptor** es una clase de OkHttp por la que pasa cada petición antes de salir (y su respuesta al volver). Aquí se usa para añadir la cabecera `Authorization: Bearer <token>` a todas, en vez de ponerla a mano en cada función de la API. Es parecido a un *middleware* de Express, pero en el cliente.
+Retrofit no hace las peticiones él mismo: por debajo usa **OkHttp**. Un **interceptor** es una clase de OkHttp por la que pasa cada petición antes de salir (y su respuesta al volver). Aquí se usa para añadir la cabecera `Authorization: Bearer <token>` a todas, en vez de ponerla a mano en cada función de la API, igual que en clase. Es parecido a un *middleware* de Express, pero en el cliente.
 
 <Flujo
   titulo="Una petición con dos interceptores"
@@ -274,9 +323,56 @@ object NetworkModule {
     La `baseUrl` sale de `BuildConfig` y `.client(client)` le dice a Retrofit que use el cliente con los interceptores.
   </Paso>
   <Paso lineas="25-27" titulo="La API">
-    Por último, la interfaz. Cada `@Provides` crea una sola cosa y se llama como lo que devuelve. En clase, `provideHttpClient()` lo hacía todo y devolvía la API.
+    Por último, la interfaz. Cada `@Provides` crea una sola cosa, como en el `NetworkModule` de clase del 25/11 (`provideHttpClient`, `provideRetrofit` y `provideSocietyApi`). En la PokeApp, `provideHttpClient()` lo hacía todo y devolvía la API.
   </Paso>
 </Recorrido>
+
+### Comparado con el de clase
+
+<Comparar titulo="De dónde saca el token el interceptor">
+  <Lado tipo="evitar">
+
+```kotlin
+@Provides
+@Singleton
+fun provideHttpClient(remote: AuthRemoteDatasource): OkHttpClient {
+
+    var user: User? = null
+    CoroutineScope(Dispatchers.Default).launch {
+        remote.user.collect {
+            result ->
+                if (result.isSuccess) {
+                    user = result.getOrNull()
+                }
+        }
+    }
+    // ... el interceptor usa user!!.token
+```
+
+Lanza una corrutina que nadie cancela dentro de un `@Provides`, comparte `user` entre hilos y, al cerrar sesión, no borra el token (solo lo cambia si hay éxito). Además, el módulo de red depende del login y hay que romper el ciclo con `dagger.Lazy`.
+
+  </Lado>
+  <Lado tipo="bien">
+
+```kotlin
+class AuthInterceptor @Inject constructor(
+    private val sesion: SesionDataStore
+) : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): okhttp3.Response {
+        val token = runBlocking { sesion.token.first() }
+        val peticion = chain.request().newBuilder()
+        if (!token.isNullOrEmpty()) {
+            peticion.header("Authorization", "Bearer $token")
+        }
+        return chain.proceed(peticion.build())
+    }
+}
+```
+
+La sesión está en una clase aparte que no necesita la API: el interceptor depende de ella y el login también, así que **no hay ciclo** y no hace falta `Lazy`. El token se lee en cada petición, y sigue ahí al cerrar y abrir la app.
+
+  </Lado>
+</Comparar>
 
 <Callout type="warn" title="El log enseña el token">
   Con `Level.BODY`, el Logcat muestra la cabecera `Authorization` y todos los datos. Para la versión que entregues, usa `level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BODY else HttpLoggingInterceptor.Level.NONE`.
@@ -315,6 +411,16 @@ En el backend, el token lo comprueba un *middleware* que lee la cabecera `Author
     <Opcion correcta>Pasa la petición al siguiente interceptor y devuelve la respuesta</Opcion>
     <Opcion>Guarda el token</Opcion>
   </Pregunta>
+  <Pregunta enunciado="El 25/11 salió `[Dagger/DependencyCycle]` al añadir el interceptor. ¿Por qué?" explicacion="Cliente, datasource, API, Retrofit y otra vez el cliente: para crear cada uno hacía falta otro que aún no estaba creado. En clase se rompió con `dagger.Lazy` en el datasource.">
+    <Opcion>Porque faltaba `@Singleton` en `provideRetrofit`</Opcion>
+    <Opcion correcta>Porque el cliente HTTP necesitaba el datasource del login, que necesita la API, que necesita el cliente</Opcion>
+    <Opcion>Porque había dos `@Provides` de `OkHttpClient`</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="¿Por qué el `AuthInterceptor` de esta página no da ese ciclo?" explicacion="`SesionDataStore` solo necesita el `DataStore`, no la API. La cadena se acaba ahí, así que no hace falta `dagger.Lazy`.">
+    <Opcion>Porque usa `runBlocking`</Opcion>
+    <Opcion correcta>Porque depende de `SesionDataStore`, que no necesita la API</Opcion>
+    <Opcion>Porque es una clase y no un `@Provides`</Opcion>
+  </Pregunta>
   <Pregunta enunciado="Quieres ver en el Logcat el JSON que manda y recibe la app. ¿Qué usas?" explicacion="`HttpLoggingInterceptor` con `Level.BODY` escribe cada petición y respuesta completa. Filtra por `okhttp`.">
     <Opcion correcta>`HttpLoggingInterceptor` con `Level.BODY`</Opcion>
     <Opcion>`Log.d` en cada función de la API</Opcion>
@@ -333,6 +439,7 @@ En el backend, el token lo comprueba un *middleware* que lee la cabecera `Author
   <Tarjeta frente="`network_security_config.xml`">Permite `http` (`cleartextTrafficPermitted`) solo para los dominios que pongas, como `10.0.2.2`.</Tarjeta>
   <Tarjeta frente="Interceptor">Clase de OkHttp por la que pasa cada petición. Sirve para añadir cabeceras (el token) o escribir en el Logcat.</Tarjeta>
   <Tarjeta frente="`Authorization: Bearer <token>`">La cabecera con la que el backend sabe quién hace la petición.</Tarjeta>
+  <Tarjeta frente="`dagger.Lazy<T>`">Hilt inyecta un envoltorio y el objeto se crea en el primer `get()`. Rompe un ciclo de dependencias (25/11), pero mejor que no haya ciclo.</Tarjeta>
   <Tarjeta frente="Orden de los interceptores">El que añade el token, primero; el de logging, después, para ver la petición ya con la cabecera.</Tarjeta>
 </Flashcards>
 

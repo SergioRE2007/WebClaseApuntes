@@ -1,10 +1,10 @@
 ---
 title: Arquitectura Android
-description: Cómo se organiza una app de Android tal como se dio en clase. Capas, ViewModel con StateFlow, estados de pantalla, inyección con Hilt y navegación con rutas tipadas, con la ToDoApp como hilo conductor.
+description: Cómo se organiza una app de Android tal como se dio en clase. Capas, ViewModel con StateFlow, estados de pantalla, inyección con Hilt, navegación con rutas tipadas y login, con la ToDoApp como hilo conductor.
 icon: Layers
 ---
 
-Este bloque explica **cómo se monta una app de Android por dentro**, siguiendo lo que se hizo en clase de octubre a noviembre. No va de pintar botones (eso es Compose), sino de **dónde vive cada cosa**: quién guarda el estado, quién habla con los datos, quién crea los objetos y cómo se pasa de una pantalla a otra.
+Este bloque explica **cómo se monta una app de Android por dentro**, siguiendo lo que se hizo en clase de octubre a noviembre. No va de pintar botones (eso es Compose), sino de **dónde vive cada cosa**: quién guarda el estado, quién habla con los datos, quién crea los objetos, cómo se pasa de una pantalla a otra y cómo se entra con usuario y contraseña.
 
 El hilo conductor es la **ToDoApp** de clase (paquete `com.alanturing.todoapp`, rama `dev`), una lista de tareas que el profesor fue construyendo entre el 09/10 y el 23/10. Cuando algo se vio en otro proyecto (TipCalculator, PokeApp2627, Room o ToDoOfflineFirst), se dice.
 
@@ -21,6 +21,8 @@ El hilo conductor es la **ToDoApp** de clase (paquete `com.alanturing.todoapp`, 
   <Card icon="Syringe" title="Inyección con Hilt" href="/docs/2-dam/kotlin/arquitectura/hilt" description="@HiltAndroidApp, @AndroidEntryPoint, @Inject constructor, @HiltViewModel y hiltViewModel()." />
   <Card icon="Boxes" title="Módulos de Hilt" href="/docs/2-dam/kotlin/arquitectura/hilt-modulos" description="@Module, @Binds, @Provides, @Singleton y los errores de Hilt que salen." />
   <Card icon="Route" title="Navegación" href="/docs/2-dam/kotlin/arquitectura/navegacion" description="Rutas tipadas, NavHost, toRoute, callbacks en vez de navController y grafos anidados." />
+  <Card icon="LogIn" title="Login y sesión" href="/docs/2-dam/kotlin/arquitectura/login-y-sesion" description="El usuario como Flow de Result, LoginViewModel, LaunchedEffect y popUpTo." />
+  <Card icon="KeyRound" title="Firebase Auth" href="/docs/2-dam/kotlin/arquitectura/firebase-auth" description="Firebase como otra implementación del login, elegida con @Binds." />
   <Card icon="ListTodo" title="La ToDoApp de principio a fin" href="/docs/2-dam/kotlin/arquitectura/todoapp" description="Cómo creció la app clase a clase, qué archivo hace qué y qué no se llegó a ver." />
 </Cards>
 
@@ -35,7 +37,13 @@ El hilo conductor es la **ToDoApp** de clase (paquete `com.alanturing.todoapp`, 
 | 26/10 | PokeApp2627 | `@HiltAndroidApp` en la `Application`, `@Provides` para Retrofit y el módulo como `interface`. |
 | 09/11 | PokeApp2627 | `savedStateHandle.toRoute()` en el ViewModel y estado con `stateIn`. |
 | 13/11 | Room | `@Provides` con `@ApplicationContext`, `@Inject constructor()` vacío y `by viewModels()` en la Activity. |
+| 16/11 | ToDoOfflineFirst y PokeApp2627 | Cambiar de memoria a Room cambiando un tipo en un `@Binds`. `DatabaseModule` con `@Provides`, separado del `AppModule` con `@Binds`. |
 | 18/11 | ToDoOfflineFirst | Grafos anidados, `popBackStack()`, capas de ajustes y el fallo por olvidar `@HiltViewModel`. |
+| 23/11 | ToDoOfflineFirst | Login con `Flow<Result<User>>`, excepciones propias, tres implementaciones con `@Binds`, Firebase Auth, `LaunchedEffect` y `popUpTo`. |
+| 25/11 | ToDoOfflineFirst | Interceptor de OkHttp con el token, ciclo de dependencias de Hilt y `dagger.Lazy` (ver [OkHttp y el token](/docs/2-dam/kotlin/datos/okhttp-y-token)). |
+| 27/11 | ToDoOfflineFirst | Navegación troceada en extensiones y vuelta atrás al guardar con `LaunchedEffect`. |
+
+El 27/11 y el 30/11 se dieron además los permisos en ejecución, CameraX y la foto, que están en [Permisos y cámara](/docs/2-dam/kotlin/multimedia).
 
 Lo que va **por debajo** del repositorio (Retrofit, Room, DataStore, `Flow` y corrutinas en detalle) está en [Datos en Android](/docs/2-dam/kotlin/datos), y lo que no se dio en clase pero pide el proyecto, en [Android para el proyecto](/docs/2-dam/kotlin/para-el-proyecto). Aquí solo se nombra cuando hace falta para entender una capa.
 
@@ -58,9 +66,11 @@ El código de estas páginas es el de clase y usa estas versiones. No las cambie
 | Hilt (`com.google.dagger:hilt-android` y `hilt-android-compiler`) | 2.60.1 |
 | KSP (`com.google.devtools.ksp`) | 2.3.12 |
 | Navigation Compose (`androidx.navigation:navigation-compose`) | 2.10.2 |
-| `kotlinx-serialization-json` | 1.11.0 |
+| `kotlinx-serialization-json` | 1.11.0 (ToDoApp) y 1.13.0 (ToDoOfflineFirst) |
 | `lifecycle-viewmodel-ktx` | 2.11.0 |
-| `hilt-lifecycle-viewmodel-compose` (donde vive `hiltViewModel()`) | 1.4.0, vista en la documentación |
+| `hilt-lifecycle-viewmodel-compose` (donde vive `hiltViewModel()`) | 1.4.0 (el 09/10 en la documentación; desde el 16/11, en Gradle) |
+| `lifecycle-runtime-compose` (donde vive `collectAsStateWithLifecycle()`) | 2.11.0 y, el 27/11, 2.11.1 (ToDoOfflineFirst) |
+| Firebase BOM (`com.google.firebase:firebase-bom`) | <Dudoso nota="Letra pequeña en la captura del 27/11.">35.2.0</Dudoso> |
 
 ## Orden de estudio
 
@@ -88,9 +98,16 @@ El código de estas páginas es el de clase y usa estas versiones. No las cambie
   </Step>
   <Step>
 
-#### Navegación y repaso
+#### Navegación
 
-  Por último, cómo se pasa de una pantalla a otra ([Navegación](/docs/2-dam/kotlin/arquitectura/navegacion)) y el repaso de toda la app ([La ToDoApp de principio a fin](/docs/2-dam/kotlin/arquitectura/todoapp)).
+  Cómo se pasa de una pantalla a otra: [Navegación](/docs/2-dam/kotlin/arquitectura/navegacion).
+
+  </Step>
+  <Step>
+
+#### Login y repaso
+
+  Por último, todo junto en el login ([Login y sesión](/docs/2-dam/kotlin/arquitectura/login-y-sesion) y [Firebase Auth](/docs/2-dam/kotlin/arquitectura/firebase-auth)) y el repaso de la app de tareas ([La ToDoApp de principio a fin](/docs/2-dam/kotlin/arquitectura/todoapp)).
 
   </Step>
 </Steps>

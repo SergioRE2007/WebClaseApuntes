@@ -1,0 +1,5 @@
+{
+  "title": "Permisos y cámara",
+  "icon": "Camera",
+  "pages": ["index", "permisos", "camerax", "tomar-foto"]
+}

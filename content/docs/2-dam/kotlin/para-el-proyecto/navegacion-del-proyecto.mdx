@@ -1,14 +1,15 @@
 ---
 title: Navegación del proyecto
-description: Barra de navegación inferior con popUpTo y launchSingleTop, un login al que no se vuelve con el botón atrás, y volver atrás cuando termina de guardar con LaunchedEffect.
+description: La navegación de clase (grafos, popUpTo, troceada en extensiones), y cómo añadir barra inferior, un login al que no se vuelve con el botón atrás y volver cuando termina de guardar.
 icon: Navigation
 ---
 
 import { PilaNavegacion } from '@/components/temas/para-el-proyecto-android/pila-navegacion';
 
-La navegación con Compose **se dio entera** en clase. Pero casi todas las apps del proyecto necesitan tres cosas que no salieron: una **barra inferior** con pestañas, un **login** al que no se vuelve con el botón atrás y **volver atrás después de guardar**. Las tres dependen de entender la **pila de navegación**.
+La navegación con Compose **se dio entera** en clase, y el 23/11 y el 27/11 salieron dos cosas que casi todas las apps del proyecto necesitan: un **login** al que no se vuelve con el botón atrás y **volver atrás después de guardar**. Falta la **barra inferior** con pestañas. Las tres dependen de entender la **pila de navegación**.
 
 <Callout type="idea" title="Lo que vas a aprender">
+  - Cómo quedó la navegación de clase, troceada en extensiones.
   - Qué es la pila de navegación y qué hacen `popUpTo`, `inclusive` y `launchSingleTop`.
   - Una barra inferior de Material 3 que solo sale en las pantallas de las pestañas.
   - Por qué el `popUpTo` de casi todos los tutoriales no te vale si empiezas en el login.
@@ -17,7 +18,7 @@ La navegación con Compose **se dio entera** en clase. Pero casi todas las apps 
 
 ## Lo que se vio en clase
 
-<DeClase fecha="09/10, 18/11" proyecto="ToDoApp y ToDoOfflineFirst" />
+<DeClase fecha="09/10, 18/11, 23/11, 27/11" proyecto="ToDoApp y ToDoOfflineFirst" />
 
 - **Rutas tipadas**: una `sealed class` con `@Serializable`, con `object` para las pantallas sin datos y `class X(val id: Int)` para las que llevan datos. Necesitan el plugin de serialización.
 - `val controller = rememberNavController()`, con `=` y no con `by`: `NavHostController` no tiene `getValue`, así que no sirve como delegado (en clase se enseñó provocando el error).
@@ -25,43 +26,139 @@ La navegación con Compose **se dio entera** en clase. Pero casi todas las apps 
 - Las pantallas **no conocen el `navController`**: reciben *callbacks* (`toCreate: () -> Unit`, `toDetail: (Int) -> Unit`) y el `navigate` se hace en el `NavHost`.
 - El argumento se lee con `backStackEntry.toRoute()` o, en el ViewModel, con `savedStateHandle.toRoute<T>()` (09/11).
 - El 18/11: **grafos anidados** con `navigation<Grafo>(startDestination = ...)`, y se navega al grafo, no a la pantalla. Y `popBackStack()` en el `onBack` de `TaskCreateScreen`.
+- El 23/11: grafo de login (`AuthFeature`), `popUpTo` al entrar y navegar como reacción al estado con `LaunchedEffect`. El grafo `SettingsFeature` del 18/11 desaparece y `Settings` pasa a ser un destino suelto.
+- El 27/11: el `NavHost` **troceado**. Cada destino es una extensión privada de `NavGraphBuilder` y cada salto, una de `NavHostController`.
 
-```kotlin title="MainNavigation.kt (18/11)"
+### La versión vigente: rutas y NavHost troceado
+
+```kotlin title="Routes.kt (27/11)"
+@Serializable
+abstract class Routes(val route:String) {
+
+    @Serializable
+    object AuthFeature: Routes("auth-feature")
+    @Serializable
+    object TaskFeature: Routes("task-feature")
+    @Serializable
+    object Login:Routes("login")
+    @Serializable
+    object Register:Routes("register")
+    @Serializable
+    object TaskList:Routes("task_list")
+    @Serializable
+    object TaskCreate:Routes("task_create")
+    @Serializable
+    object TaskCamera:Routes("task_camera")
+
+    @Serializable
+    class TaskDetail(val id:Int):Routes("task_detail[$id]")
+
+    @Serializable
+    object Settings:Routes("settings")
+}
+```
+
+```kotlin title="MainNavigation.kt (27/11, fragmento)"
 @Composable
-fun MainNavigation(modifier: Modifier = Modifier) {
+fun MainNavigation(
+    modifier: Modifier = Modifier
+) {
     val navController = rememberNavController()
-    NavHost(modifier = modifier, startDestination = Routes.TaskFeature, navController = navController) {
-        navigation<Routes.TaskFeature>(startDestination = Routes.TaskList) {
-            composable<Routes.TaskList> {
-                TaskListScreen(
-                    modifier = Modifier.fillMaxSize(),
-                    toTaskCreate = { navController.navigate(Routes.TaskCreate) },
-                    onSettings = { navController.navigate(Routes.SettingsFeature) }
-                )
-            }
-            composable<Routes.TaskDetail> { TaskDetailScreen() }
-            composable<Routes.TaskCreate> { TaskCreateScreen(onBack = { navController.popBackStack() }) }
-        }
-        navigation<Routes.SettingsFeature>(startDestination = Routes.Settings) {
-            composable<Routes.Settings> { SettingsScreen() }
-        }
+    val startDestination: Routes = Routes.AuthFeature
+
+    NavHost(
+        modifier = modifier,
+        startDestination = startDestination,
+        navController = navController,
+    ) {
+
+        taskFeature(
+            toCreateTask = navController::toCreateTask,
+            toSettings = navController::toSettings,
+            back =  navController::back,
+            toCamera = navController::toCamera
+        )
+
+        settingsScreen(navController)
+
+        authFeature(navController)
+    }
+}
+
+private fun NavHostController.toCreateTask() = this.navigate(Routes.TaskCreate)
+private fun NavHostController.back() = this.popBackStack()
+
+private fun NavGraphBuilder.taskFeature(
+    toCreateTask:()->Unit,
+    toSettings:()->Unit,
+    back:()->Unit,
+    toCamera:()->Unit,
+) {
+    navigation<Routes.TaskFeature>(
+        startDestination = Routes.TaskList
+    ) {
+
+        taskListScreen(
+            toCreateTask = toCreateTask,
+            toSettings = toSettings,
+        )
+        taskDetailScreen()
+        taskCreateScreen(back = back,
+            camera = toCamera)
+        taskCameraScreen(back)
+    }
+}
+
+private fun NavGraphBuilder.taskCreateScreen(
+    back: () -> Unit,
+    camera: () -> Unit,
+) {
+    composable<Routes.TaskCreate> {
+        TaskCreateScreen(
+            onBack = back,
+            toCamera = camera,
+        )
     }
 }
 ```
 
-- El 18/11, `Routes` es una `abstract class` con `route: String`, no una `sealed class` como en la ToDoApp del 09/10. Con rutas tipadas, ese `route: String` no hace falta.
-- La ruta del detalle se leyó como <Dudoso nota="Probablemente era `task_detail/$id`, como en la ToDoApp.">`"task_detail[$id]"`</Dudoso>.
-- No se ve dónde llama `TaskCreateScreen` a ese `onBack`. El componente `ApplicationTopBar` de esa clase tiene un parámetro `onBack` para la flecha de atrás de la barra superior.
+- El grafo de tareas solo recibe *callbacks*: no conoce el `navController`.
+- `toSettings`, `toCamera` y los demás destinos se escriben igual. Están todos en [Navegación con rutas tipadas](/docs/2-dam/kotlin/arquitectura/navegacion).
+- `Routes` es una `abstract class` con `route: String`, no una `sealed class` como en la ToDoApp del 09/10. Con rutas tipadas, ese `route: String` no hace falta.
+- La ruta del detalle está escrita así, `"task_detail[$id]"`, con corchetes. No afecta, porque se navega por tipo.
+
+### Entrar sin volver al login
+
+<DeClase fecha="23/11" proyecto="ToDoOfflineFirst" rama="login" />
+
+```kotlin title="MainNavigation.kt (23/11, todavía sin trocear)"
+composable<Routes.Login> {
+    LoginScreen(
+        toRegister = {
+            navController.navigate(Routes.Register)
+        },
+        toHome = {
+            navController.navigate(Routes.TaskFeature) {
+                popUpTo<Routes.AuthFeature>(
+
+                )
+            }
+        }
+    )
+}
+```
+
+- `popUpTo<Routes.AuthFeature>()` quita de la pila lo que hay **por encima** de ese grafo (el login) antes de ir a las tareas. Sin `inclusive = true` no pide quitar el propio grafo.
+- El 27/11 ya pone <Dudoso nota="La captura se corta justo ahí: no se ve si dentro pone `inclusive = true`.">`popUpTo<Routes.AuthFeature> {`</Dudoso>, con una lambda cuyo contenido no se ve.
+- `toHome()` se llama desde `LoginScreen`, en la rama `LoggedIn` del `when`, dentro de un `LaunchedEffect(Unit)`. Está en [Login y sesión](/docs/2-dam/kotlin/arquitectura/login-y-sesion).
 
 Lo de clase lo tienes entero en [Navegación con rutas tipadas](/docs/2-dam/kotlin/arquitectura/navegacion).
 
-<NoSeVio titulo="Volver atrás después de Save">
-  No se ve cómo se vuelve a la lista después de crear una tarea con "Save": `popBackStack()` solo aparece el 18/11, en el `onBack` de `TaskCreateScreen`.
-</NoSeVio>
-
 ## La pila de navegación <NoDadoEnClase inline />
 
-<NoDadoEnClase />
+<NoDadoEnClase>
+  `popUpTo` sí se usó en clase (23/11). La pila explicada paso a paso, `launchSingleTop`, `saveState` y `restoreState` no salieron, y `inclusive` no se ve.
+</NoDadoEnClase>
 
 Navigation guarda las pantallas abiertas en una **pila** (*back stack*). `navigate()` **apila** una pantalla encima. El botón atrás (o `popBackStack()`) **quita** la de arriba. Cuando la pila se queda vacía, la app se cierra.
 
@@ -86,6 +183,10 @@ Lo que tienes que ver en la demo:
 - **Con `popUpTo<Ruta.Productos>`** (y el login quitado), la pila nunca pasa de dos pantallas al moverte entre pestañas.
 
 ## Barra inferior y login que no vuelve atrás <NoDadoEnClase inline />
+
+<NoDadoEnClase>
+  La barra inferior no ha salido en clase. El login con `popUpTo`, sí (23/11), pero sin `inclusive = true` a la vista.
+</NoDadoEnClase>
 
 **Las rutas** son como las de clase, con `@Serializable`:
 
@@ -224,7 +325,7 @@ fun AppNavHost(modifier: Modifier = Modifier) {
     El `Scaffold` lleva la barra en `bottomBar` y el `NavHost` va dentro, con el `innerPadding` para no quedar debajo de la barra.
   </Paso>
   <Paso lineas="19-25" titulo="El login que no vuelve">
-    `popUpTo<Ruta.Login> { inclusive = true }`: al entrar, quita el login de la pila (con `inclusive` se quita también él). Así, el botón atrás desde Productos cierra la app en vez de volver al login.
+    Es lo de clase del 23/11, con `inclusive`. `popUpTo<Ruta.Login> { inclusive = true }`: al entrar, quita el login de la pila (con `inclusive` se quita también él). Así, el botón atrás desde Productos cierra la app en vez de volver al login.
   </Paso>
   <Paso lineas="26-31" titulo="Callbacks, como en clase">
     Las pantallas siguen sin conocer el `navController`: reciben `onAnadir` y `onCreado`, y el `navigate` o el `popBackStack` se hacen aquí.
@@ -234,11 +335,48 @@ fun AppNavHost(modifier: Modifier = Modifier) {
 - `Icons.Default.*` está en `material-icons-core`. Si Android Studio no encuentra `Icons`, mira [Dependencias de Gradle](/docs/2-dam/kotlin/para-el-proyecto/dependencias-gradle).
 - Si las pantallas de dentro tienen su propio `Scaffold`, puede salir un **hueco doble** arriba o abajo. Se arregla pasando `Modifier.consumeWindowInsets(innerPadding)` junto al `padding`, como se hizo en clase con el `Scaffold` de las pantallas.
 
-## Volver atrás después de guardar <NoDadoEnClase inline />
+## Volver atrás después de guardar
 
 El problema: guardar tarda (es una corrutina que llama a la API) y hay que volver **cuando termine**, no al pulsar el botón. Si vuelves al pulsar, la pantalla se cierra aunque luego falle, y el usuario no se entera.
 
-La solución es **mirar el estado**: el ViewModel pasa por `Creating` y luego a `Created` (o `Error`), como el `TaskCreateScreenState` del 23/10. La pantalla vuelve cuando ve `Created`.
+La solución es **mirar el estado**: el ViewModel pasa por `Creating` y luego a `Created`, y la pantalla vuelve cuando ve `Created`.
+
+### Como en clase
+
+<DeClase fecha="27/11" proyecto="ToDoOfflineFirst" rama="login" />
+
+```kotlin title="TaskCreateScreen.kt (27/11, fragmento)"
+val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+when(uiState) {
+    TaskCreateUiState.Created -> {
+        LaunchedEffect(Unit) {
+            onBack()
+        }
+    }
+    TaskCreateUiState.Creating -> {
+        TaskCreateScreen(
+            onBack = onBack,
+            toCamera = toCamera,
+            onSaveTask = viewModel::onSaveTask,
+            subjectState = viewModel.subjectState,
+            descriptionState = viewModel.descriptionState,
+            isCreating = true,
+        )
+    }
+```
+
+- `onBack` llega desde `taskCreateScreen(back = ...)`, que es el `popBackStack()` del `navController`.
+- El `LaunchedEffect(Unit)` está **dentro** de la rama `Created`: se ejecuta una vez, al entrar en esa rama.
+- La rama `Initial` es igual que la de `Creating`, sin `isCreating`. No hay estado de error.
+
+<NoSeVio titulo="TaskCreateViewModel">
+  El `TaskCreateViewModel` de este proyecto no se abre: `uiState`, `onSaveTask` y los dos `TextFieldState` se conocen por el uso (27/11). En la ToDoApp (23/10) no se ve cómo se vuelve a la lista.
+</NoSeVio>
+
+### Con estado de error <NoDadoEnClase inline />
+
+La misma idea para tu proyecto, con la llamada a la API y un estado `Error`:
 
 <Recorrido
   titulo="CrearProductoScreen.kt"
@@ -274,7 +412,7 @@ fun CrearProductoScreen(
     Recibe `onCreado`, y en el `NavHost` se le pasa `{ navController.popBackStack() }`.
   </Paso>
   <Paso lineas="16-20" titulo="LaunchedEffect(state)">
-    Ejecuta el bloque **una vez cada vez que cambia `state`**, no en cada recomposición. Cuando el estado pasa a `Created`, vuelve atrás.
+    Ejecuta el bloque **una vez cada vez que cambia `state`**, no en cada recomposición. Cuando el estado pasa a `Created`, vuelve atrás. Hace lo mismo que el `LaunchedEffect(Unit)` dentro de la rama `Created` de clase.
   </Paso>
   <Paso lineas="22" titulo="La parte sin estado">
     `CrearProductoContent` es tu formulario: recibe el estado (para deshabilitar el botón mientras `Creating` o enseñar el error) y el evento de guardar.
@@ -327,7 +465,7 @@ class CrearProductoViewModel @Inject constructor(
 
 - `toDoubleOrNull()` devuelve `null` si el texto no es un número, en vez de lanzar una excepción como `toDouble()`.
 - `categoriaId = 1` está fijo para que el ejemplo sea corto. En tu app saldrá de un desplegable con las categorías.
-- Lo mismo sirve para el **login**: cuando el estado pasa a `Success`, `LaunchedEffect` llama a `onEntrar()`.
+- Lo mismo sirve para el **login**: cuando el estado pasa a `Success`, `LaunchedEffect` llama a `onEntrar()`. En clase (23/11) se hizo así, con `LoggedIn` y `toHome()`.
 
 ## Practica
 
@@ -369,6 +507,16 @@ class CrearProductoViewModel @Inject constructor(
     <Opcion correcta>Porque guardar tarda y puede fallar: hay que volver cuando termine bien</Opcion>
     <Opcion>Porque el `onClick` no tiene acceso al estado</Opcion>
   </Pregunta>
+  <Pregunta enunciado="En clase (27/11), ¿cómo se vuelve a la lista después de guardar una tarea?" explicacion="En la rama `Created` del `when` hay un `LaunchedEffect(Unit) { onBack() }`, y `onBack` acaba en `popBackStack()`.">
+    <Opcion>Llamando a `popBackStack()` en el `onClick` de Save</Opcion>
+    <Opcion correcta>Con `LaunchedEffect(Unit) { onBack() }` en la rama `Created`</Opcion>
+    <Opcion>Con `popUpTo<Routes.TaskFeature>()`</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="En la navegación troceada del 27/11, ¿qué recibe `taskFeature`?" explicacion="Solo callbacks (`toCreateTask`, `toSettings`, `back` y `toCamera`). El `navController` se queda en `MainNavigation`.">
+    <Opcion>El `navController`</Opcion>
+    <Opcion correcta>Solo callbacks</Opcion>
+    <Opcion>El ViewModel de cada pantalla</Opcion>
+  </Pregunta>
   <Pregunta enunciado="¿Qué te da `navController.currentBackStackEntryAsState()`?" explicacion="La entrada de arriba de la pila como estado de Compose: al navegar, el composable que lo lee se recompone.">
     <Opcion correcta>La pantalla actual como estado, para recomponer al navegar</Opcion>
     <Opcion>La lista entera de pantallas abiertas</Opcion>
@@ -380,6 +528,7 @@ class CrearProductoViewModel @Inject constructor(
   <Tarjeta frente="Pila de navegación">Las pantallas abiertas, una encima de otra. `navigate` apila, atrás quita la de arriba y, si se vacía, la app se cierra.</Tarjeta>
   <Tarjeta frente="`popUpTo<Ruta.X>`">Antes de apilar la nueva pantalla, quita todo lo que hay encima de `X`.</Tarjeta>
   <Tarjeta frente="`popUpTo<Ruta.Login> { inclusive = true }`">Al entrar, quita también el login: el botón atrás desde la app ya no vuelve a él.</Tarjeta>
+  <Tarjeta frente="Navegación troceada (27/11)">Cada destino es una extensión privada de `NavGraphBuilder` y cada salto, una de `NavHostController`. `MainNavigation` solo las junta.</Tarjeta>
   <Tarjeta frente="`saveState` y `restoreState`">Guardan y recuperan lo que había dentro de cada pestaña al cambiar entre ellas.</Tarjeta>
   <Tarjeta frente="`hasRoute(item.ruta::class)`">Comprueba si un destino es el de esa ruta tipada. Con `hierarchy`, también si está dentro de su grafo.</Tarjeta>
   <Tarjeta frente="`LaunchedEffect(state)`">Ejecuta un bloque al entrar y cada vez que cambia `state`. Sirve para navegar al llegar a `Created`.</Tarjeta>

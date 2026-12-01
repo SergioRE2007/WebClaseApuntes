@@ -34,3 +34,6 @@ Extras para TodoTFG/
 
 # Capturas de las pruebas con Playwright
 .playwright-mcp/
+
+# Capturas de clase (material de origen, no se publica)
+/kotlin/

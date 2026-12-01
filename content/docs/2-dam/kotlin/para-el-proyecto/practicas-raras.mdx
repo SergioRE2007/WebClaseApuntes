@@ -14,12 +14,20 @@ En clase se programa en directo: hay cosas que se dejan provisionales, se prueba
 | --- | --- | --- |
 | Estado del ViewModel en un `var` normal (07/10) | `MutableStateFlow` y `collectAsStateWithLifecycle()` | Compose no se entera de los cambios de un `var` normal. |
 | `viewModel.load()` dentro del `when` de la pantalla (23/10) | Solo en el `init` del ViewModel | El composable se ejecuta muchas veces y cargaría una y otra vez. |
-| `runBlocking { refresh() }` en el `init` del repositorio (09/11) | `viewModelScope.launch { repository.refresh() }` en el `init` del ViewModel | `runBlocking` congela la app hasta que responde la red. |
+| `@InstallIn(Singleton::class)` en el `AppModule` (26/10) | `@InstallIn(SingletonComponent::class)` | `@InstallIn` pide un componente de Hilt; `Singleton` es el ámbito. Se escribió así, y desde el 09/11 ya está bien. |
+| `baseUrl("https://pokeapi.co/api/v2")` y `@GET("/pokemon")` (26/10) | `baseUrl` acabada en `/` y rutas que no empiezan por `/` | Retrofit falla al crearse si la `baseUrl` no acaba en `/`. |
+| `runBlocking { refresh() }` en el `init` del repositorio (09/11) | `viewModelScope.launch` con `try`/`catch` en el `init` del ViewModel | `runBlocking` congela la app hasta que responde la red. Con Room, además, la app se cerraba en el segundo arranque (16/11). |
 | `pokemons.add(pokemon!!)` y `body()!!` | Comprobar `isSuccessful` y que `body()` no sea `null` | Con `!!`, si la API falla, la app se cierra. |
-| `provideHttpClient()` devuelve la API (26/10) | Un `@Provides` por cosa | Cada función crea una cosa y se llama como lo que crea. |
-| `@Provides` de Room sin `@Singleton` (13/11) | Con `@Singleton` | Si no, se crea una base de datos nueva en cada inyección. |
+| `provideHttpClient()` devuelve la API (PokeApp2627, 26/10) | Un `@Provides` por cosa (hecho en clase el 23 y el 25/11) | Cada función crea una cosa y se llama como lo que crea. |
+| `@Provides` de Room sin `@Singleton` (13/11) | Con `@Singleton` (hecho en clase el 16/11) | Si no, se crea una base de datos nueva en cada inyección. |
 | `items = viewModel.readAll()` en la lista aunque ya se recogía `state` (16/10) | Pintar solo lo que llega en `state` | Si la pantalla lee por otro lado, no se entera de los cambios. |
 | Fechas como `String` (`"9999.31.12"`) | `LocalDate` en el modelo y texto ISO en el DTO y en Room | Con texto no se puede ordenar ni comparar bien. |
+| `@Insert` para datos que se vuelven a descargar, y comentar el `init` como arreglo (16/11) | `@Upsert` y `refresh()` desde el ViewModel | Comentar el `init` deja la app sin carga inicial. |
+| `message!!` sobre el mensaje de una excepción (23/11) | Mirar el tipo de la excepción y `message ?: "texto"` | `message` puede ser `null` y la app se cierra. Se corrigió en la misma clase. |
+| Llamadas de red sin `try`/`catch` en el login y en el `init` de un ViewModel (23 y 25/11) | `catch (e: IOException)` | Sin conexión, la app se cierra. |
+| `popUpTo` sin `inclusive = true` (23/11) | `popUpTo<Routes.AuthFeature> { inclusive = true }` | Sin `inclusive` no se pide quitar el propio grafo. |
+| Corrutina dentro de un `@Provides` y token que no se borra al salir (25/11) | La sesión, en una clase aparte | Nadie cancela la corrutina y se sigue mandando el token anterior. |
+| `catch` vacío, `onError` sin usar `exception` y nombre de foto `HH:mm:ss` (30/11) | Registrar la excepción y usar `yyyyMMdd_HHmmss` | No te enteras del fallo, y el nombre se repite de un día para otro. |
 
 ## Estado que no se observa
 
@@ -131,7 +139,7 @@ class PokemonRepositoryImpl @Inject constructor(
 }
 ```
 
-`runBlocking` **bloquea el hilo** hasta que termina. Como el repositorio se crea en el hilo principal, la app se congela hasta que responde la red (y, si tarda, Android ofrece cerrarla). En clase se usó como solución provisional y el 16/11 ya aparece comentado.
+`runBlocking` **bloquea el hilo** hasta que termina. Como el repositorio se crea en el hilo principal, la app se congela hasta que responde la red (y, si tarda, Android ofrece cerrarla). En clase se usó como solución provisional. El 16/11, ya con Room, la app se cerraba en el **segundo arranque**: se comentó el `init` y volvió a funcionar, pero desde entonces nadie llama a `refresh()`.
 
   </Lado>
   <Lado tipo="bien">
@@ -157,10 +165,12 @@ class ProductosViewModel @Inject constructor(
 }
 ```
 
-<NoDadoEnClase inline /> La corrutina no bloquea nada y se cancela sola si se cierra la pantalla. El código completo está en [Room como fuente de verdad](/docs/2-dam/kotlin/para-el-proyecto/offline-first).
+<NoDadoEnClase inline /> La corrutina no bloquea nada y se cancela sola si se cierra la pantalla. (El 25/11 sí se llamó a la red con `viewModelScope.launch` en el `init` de un ViewModel, pero sin `try`/`catch` y en otro proyecto.) El código completo está en [Room como fuente de verdad](/docs/2-dam/kotlin/para-el-proyecto/offline-first).
 
   </Lado>
 </Comparar>
+
+El 09/11 también se probó `CoroutineScope(Dispatchers.IO).launch` en el mismo `init`: nadie cancela esa corrutina y la pantalla salía en blanco.
 
 ## Los !! con la API
 
@@ -221,7 +231,7 @@ override suspend fun readPokemonByName(name: String): Pokemon? {
 
 ## Un @Provides que lo hace todo
 
-<DeClase fecha="26/10" proyecto="PokeApp2627" />
+<DeClase fecha="26/10" proyecto="PokeApp2627" nota="versión del 09/11" />
 
 <Comparar titulo="Crear Retrofit con Hilt">
   <Lado tipo="evitar">
@@ -241,6 +251,8 @@ class NetworkModule {
     }
 }
 ```
+
+La `/` final de la `baseUrl` es <Dudoso nota="La baseUrl del 09/11 no se ve. Sin la barra, Retrofit falla al crearse, y ese día la app ya carga datos.">una deducción</Dudoso>: el 26/10 se escribió sin ella.
 
 Se llama `provideHttpClient` pero devuelve la API, no un cliente HTTP. Y como todo va dentro, no puedes reutilizar el `Retrofit` para una segunda interfaz ni meter OkHttp en medio.
 
@@ -266,7 +278,7 @@ object NetworkModule {
 }
 ```
 
-<NoDadoEnClase inline /> Cada función crea una cosa y se llama como lo que devuelve. Con el interceptor del token se añade un tercer `@Provides` para el `OkHttpClient`: está en [Conectar con tu API](/docs/2-dam/kotlin/para-el-proyecto/conectar-con-tu-api).
+Cada función crea una cosa y se llama como lo que devuelve. Así quedó el `NetworkModule` de ToDoOfflineFirst el 23/11 (aquí, con la PokeAPI y con `object`; en clase, `class`). El 25/11 se añadió un tercer `@Provides`, que también se llama `provideHttpClient` pero ese **sí** devuelve un `OkHttpClient`: está en [OkHttp y el token](/docs/2-dam/kotlin/datos/okhttp-y-token).
 
   </Lado>
 </Comparar>
@@ -310,10 +322,381 @@ fun providesDatabase(
 }
 ```
 
-<NoDadoEnClase inline /> Una sola base para toda la app.
+Una sola base para toda la app. El `@Singleton` ya se puso en clase el 16/11, en ToDoOfflineFirst y en PokeApp2627.
 
   </Lado>
 </Comparar>
+
+## Volver a guardar lo que ya está en Room
+
+<DeClase fecha="16/11" proyecto="PokeApp2627" />
+
+<Comparar titulo="El DAO de los datos que vienen de la API">
+  <Lado tipo="evitar">
+
+```kotlin
+@Insert
+suspend fun create(pokemons: List<PokemonEntity>)
+
+@Query("SELECT * FROM pokemon WHERE id = :id")
+fun observeOneById(id:Long):Flow<PokemonEntity>
+```
+
+- (Recortado: faltan el otro `create` y `observeAll()`.) La primera ejecución (tabla vacía) funcionó y en la segunda la app se cerró. La excepción no se lee: que sea por <Dudoso nota="Es una deducción: solo se leen Error was captured in composition y FATAL EXCEPTION: main.">clave primaria repetida</Dudoso> es lo que encaja. El arreglo fue comentar el `init`.
+- El primer `@Insert` sale una vez como <Dudoso nota="Con los paréntesis vacíos y el cursor dentro. No se sabe si acabó con una estrategia de conflicto.">`@Insert()`</Dudoso>.
+- `observeOneById` no es nulable, pero la interfaz de arriba promete `Flow<Pokemon?>`.
+
+</Lado>
+  <Lado tipo="bien">
+
+```kotlin
+@Upsert
+suspend fun create(pokemons: List<PokemonEntity>)
+
+@Query("SELECT * FROM pokemon WHERE id = :id")
+fun observeOneById(id: Long): Flow<PokemonEntity?>
+```
+
+<NoDadoEnClase inline /> `@Upsert` inserta lo que no está y actualiza lo que sí. Con `PokemonEntity?`, el mapeo pasa a ser `dao.observeOneById(id.toLong()).map { it?.toModel() }`.
+
+  </Lado>
+</Comparar>
+
+El mismo día, otras dos para no copiar: el id es `Long` en la entidad e `Int` en el modelo (hay que convertir en cada capa), y en ToDoOfflineFirst `delete` es distinto en cada capa (`delete(entity): Int` en el DAO, `delete(id): Boolean` en el DataSource y `delete(id)` sin retorno en el repositorio).
+
+## message!! de una excepción
+
+<DeClase fecha="23/11" proyecto="ToDoOfflineFirst" rama="login" nota="primera versión; se corrigió en la misma clase" />
+
+<Comparar titulo="Del Result al estado de la pantalla">
+  <Lado tipo="evitar">
+
+```kotlin
+val message = result.exceptionOrNull()!!.message
+_uiState.value = LoginUiState.Error(message!!)
+```
+
+`UserIsNotLoggedInException` se crea sin mensaje y es el valor inicial del `Flow`: `message` es `null`, `message!!` lanza `NullPointerException` y la app se cierra nada más abrir. Se arregló mirando si la excepción **es** `CredentialsNotValidException`, aunque el texto del error se quedó fijo.
+
+  </Lado>
+  <Lado tipo="bien">
+
+```kotlin
+val error = result.exceptionOrNull()
+_uiState.value = when {
+    error == null -> LoginUiState.LoggedIn(result.getOrThrow())
+    error is UserIsNotLoggedInException -> LoginUiState.Initial
+    else -> LoginUiState.Error(error.message ?: "No se ha podido entrar")
+}
+```
+
+<NoDadoEnClase inline /> Sin ningún `!!`: se mira el tipo de la excepción, como en clase, y con `?:` hay siempre un texto. El login entero está en [Login y sesión](/docs/2-dam/kotlin/arquitectura/login-y-sesion).
+
+  </Lado>
+</Comparar>
+
+## La red puede fallar
+
+<DeClase fecha="23/11, 25/11" proyecto="ToDoOfflineFirst" rama="login" />
+
+<Comparar titulo="El login contra la API">
+  <Lado tipo="evitar">
+
+```kotlin
+override suspend fun login(email: String, password: String) {
+    val response = api.get().login(SocietyLoginBody(
+        email = email,
+        contrasena = password,
+    ))
+
+    if (response.isSuccessful) {
+        _user.value = Result.success(
+            User(
+                email = email,
+                token = response.body()!!.accessToken
+            )
+        )
+    }
+    else {
+        _user.value = Result.failure(CredentialsNotValidException())
+    }
+}
+```
+
+Sin conexión, Retrofit lanza `IOException` dentro de `viewModelScope.launch` y la app se cierra. Además, un error 500 se cuenta como "credenciales no válidas". Lo mismo pasa con la excepción en el `search()` que se llama en el `init` de `TaskListViewModel` (25/11).
+
+  </Lado>
+  <Lado tipo="bien">
+
+```kotlin
+override suspend fun login(email: String, password: String) {
+    _user.value = try {
+        val response = api.get().login(
+            SocietyLoginBody(email = email, contrasena = password)
+        )
+        val body = response.body()
+        when {
+            response.isSuccessful && body != null ->
+                Result.success(User(email = email, token = body.accessToken))
+            response.code() == 401 ->
+                Result.failure(CredentialsNotValidException())
+            else ->
+                Result.failure(IOException("La API respondió ${response.code()}"))
+        }
+    } catch (e: IOException) {
+        Result.failure(e)
+    }
+}
+```
+
+<NoDadoEnClase inline /> El fallo de red llega a la pantalla como un `Result.failure` más, y solo el 401 son credenciales malas (el código exacto depende de tu API). Para que se vea, el ViewModel tiene que pasar a `Error` con cualquier excepción que no sea `UserIsNotLoggedInException`, como en el bloque anterior.
+
+  </Lado>
+</Comparar>
+
+En el login con Firebase del 23/11 pasa algo parecido: el resultado de `runCatching` no se usa, así que con la contraseña mal la pantalla **se queda cargando**. Y `getIdToken(false).toString()` no es el token: devuelve una `Task`, que hay que esperar (`getIdToken(false).await().token`). Está en [Firebase Auth](/docs/2-dam/kotlin/arquitectura/firebase-auth).
+
+## popUpTo sin inclusive
+
+<DeClase fecha="23/11" proyecto="ToDoOfflineFirst" rama="login" />
+
+<Comparar titulo="Entrar sin poder volver al login" columnas>
+  <Lado tipo="evitar">
+
+```kotlin
+navController.navigate(Routes.TaskFeature) {
+    popUpTo<Routes.AuthFeature>(
+
+    )
+}
+```
+
+Quita lo que hay **por encima** del grafo (el login), pero no pide quitar el propio grafo. El 27/11 ya pone <Dudoso nota="La captura se corta en la llave: no se ve si dentro pone inclusive = true.">`popUpTo<Routes.AuthFeature> {`</Dudoso>, con una lambda que no se ve.
+
+  </Lado>
+  <Lado tipo="bien">
+
+```kotlin
+navController.navigate(Routes.TaskFeature) {
+    popUpTo<Routes.AuthFeature> {
+        inclusive = true
+    }
+}
+```
+
+<NoDadoEnClase inline /> Con `inclusive = true` sale también el grafo del login.
+
+  </Lado>
+</Comparar>
+
+## Una corrutina dentro de un @Provides
+
+<DeClase fecha="25/11" proyecto="ToDoOfflineFirst" rama="login" />
+
+<Comparar titulo="De dónde saca el token el interceptor">
+  <Lado tipo="evitar">
+
+```kotlin
+@Provides
+@Singleton
+fun provideHttpClient(remote: AuthRemoteDatasource): OkHttpClient {
+
+    var user: User? = null
+    CoroutineScope(Dispatchers.Default).launch {
+        remote.user.collect {
+            result ->
+                if (result.isSuccess) {
+                    user = result.getOrNull()
+                }
+        }
+    }
+
+    return OkHttpClient.Builder().addInterceptor {
+        chain->
+            if (user != null) {
+                val newRequest = chain.request().newBuilder().addHeader(
+                    name = "Authorization",
+                    value = "Bearer ${user!!.token}"
+                ).build()
+                chain.proceed(newRequest)
+            }
+            else {
+                chain.proceed(chain.request())
+            }
+    }.build()
+}
+```
+
+- Nadie cancela la corrutina: es lo mismo que se criticó de `GlobalScope`.
+- `user` la escribe la corrutina y la leen los hilos de OkHttp, sin sincronizar.
+- Con un `Result.failure` no se borra: al salir se seguiría mandando el token anterior.
+- El módulo de red depende del login, y de ahí sale el ciclo de Hilt. `dagger.Lazy` lo rompe, pero no lo quita.
+
+</Lado>
+  <Lado tipo="bien">
+
+```kotlin
+@Singleton
+class SesionEnMemoria @Inject constructor() {
+    @Volatile
+    var token: String? = null
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+object HttpModule {
+    @Provides
+    @Singleton
+    fun provideHttpClient(sesion: SesionEnMemoria): OkHttpClient =
+        OkHttpClient.Builder().addInterceptor { chain ->
+            val token = sesion.token
+            val request = if (token == null) {
+                chain.request()
+            } else {
+                chain.request().newBuilder()
+                    .header("Authorization", "Bearer $token")
+                    .build()
+            }
+            chain.proceed(request)
+        }.build()
+}
+```
+
+<NoDadoEnClase inline /> El datasource del login y el cliente HTTP dependen los dos de `SesionEnMemoria`, así que no hay ciclo ni hace falta `Lazy`. El login pone `sesion.token` (antes de avisar a la pantalla) y el *logout* lo deja a `null`. Para que la sesión sobreviva al cerrar la app, va en DataStore, como en [Conectar con tu API](/docs/2-dam/kotlin/para-el-proyecto/conectar-con-tu-api).
+
+  </Lado>
+</Comparar>
+
+## La cámara
+
+<DeClase fecha="30/11" proyecto="ToDoOfflineFirst" rama="login" nota="la pantalla es casi igual desde el 27/11" />
+
+<Comparar titulo="Los fallos y el nombre de la foto">
+  <Lado tipo="evitar">
+
+```kotlin
+val now = SimpleDateFormat("HH:mm:ss").format(System.currentTimeMillis())
+val filename = "pic_${now}.jpg"
+
+// en el OnImageSavedCallback
+override fun onError(exception: ImageCaptureException) {
+    Log.e("TAG","No se ha podido guardar")
+}
+
+// en bindCamera
+} catch (_: InitializationException) {
+
+}
+```
+
+(Recortado, y con la etiqueta del log cambiada por `"TAG"`.) No se ve de qué paquete son <Dudoso nota="Los imports no se ven. SimpleDateFormat puede ser java.text o android.icu.text.">`SimpleDateFormat` e `InitializationException`</Dudoso>. El nombre se repite de un día para otro y `:` no vale en todos los sistemas de archivos. Si algo falla, no sabes por qué: `exception` no se usa y el `catch` está vacío.
+
+  </Lado>
+  <Lado tipo="bien">
+
+```kotlin
+val now = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+val filename = "pic_${now}.jpg"
+
+// en el OnImageSavedCallback
+override fun onError(exception: ImageCaptureException) {
+    Log.e("Camara", "No se ha podido guardar la foto", exception)
+}
+
+// en bindCamera
+} catch (e: InitializationException) {
+    Log.e("Camara", "No se ha podido abrir la cámara", e)
+}
+```
+
+<NoDadoEnClase inline /> Además del log, pon un estado de error para que el usuario se entere. Aquí `SimpleDateFormat` es el de `java.text`; `Date` y `Locale`, los de `java.util`; e `InitializationException`, la de `androidx.camera.core`.
+
+  </Lado>
+</Comparar>
+
+<Comparar titulo="El botón encima del visor">
+  <Lado tipo="evitar">
+
+```kotlin
+Column(
+    modifier = modifier.fillMaxSize()
+) {
+    uiState?.let {
+        CameraXViewfinder(
+            surfaceRequest = it,
+            modifier = modifier.fillMaxSize()
+        )
+    }
+}
+Column(
+    modifier = modifier.fillMaxSize(),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.Bottom
+) {
+
+    FilledIconButton(
+        onClick = viewModel::takePhoto,
+        modifier = Modifier.size(64.dp)
+    ) {
+        Icon(camera, contentDescription = "Camera")
+    }
+    Spacer(modifier = Modifier.height(64.dp))
+}
+```
+
+El `modifier` recibido se aplica tres veces: si trae un `padding`, el visor lo recibe dos veces. Y son dos `Column` hermanas, una encima de la otra.
+
+  </Lado>
+  <Lado tipo="bien">
+
+```kotlin
+Box(modifier = modifier.fillMaxSize()) {
+    uiState?.let {
+        CameraXViewfinder(
+            surfaceRequest = it,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+    FilledIconButton(
+        onClick = viewModel::takePhoto,
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(bottom = 64.dp)
+            .size(64.dp)
+    ) {
+        Icon(camera, contentDescription = "Camera")
+    }
+}
+```
+
+<NoDadoEnClase inline /> El `modifier` recibido va solo en el elemento raíz, y `Box` está para superponer. La pantalla entera está en [Tomar la foto](/docs/2-dam/kotlin/multimedia/tomar-foto).
+
+  </Lado>
+</Comparar>
+
+## Más detalles para no copiar
+
+No rompen la app (o no siempre), pero conviene verlos:
+
+| En clase | Mejor así |
+| --- | --- |
+| Plugin de serialización pegado con `apply false` en `:app` (09/10) | `apply false` solo en el proyecto; en `:app`, sin versión ni `apply false` |
+| Plugin de serialización 2.0.21 con Kotlin 2.2.10 (09/10) | La misma versión que Kotlin |
+| `val modifier` dentro del `Scaffold`, que tapa el parámetro (09/10, 23/10) | Otro nombre, o encadenar sobre el parámetro |
+| Cast `_repository.tasks as StateFlow<List<Task>>` sin comprobar (23/10, se quita en la misma clase) | `stateIn`, o un `MutableStateFlow` propio |
+| Función con llaves vacías en una interfaz y código viejo en `/** */` (09/11) | Solo la firma; el código viejo lo guarda Git |
+| `preferences -> {}` suelto en `updateData` y `var checked` sin usar (18/11) | Borrarlos |
+| `contentDescription = ""` en un botón que solo tiene icono (18/11) | Una descripción, para el lector de pantalla |
+| Correo y contraseña escritos en el login falso (23/11) | Datos inventados: lo que escribes en el código acaba en Git |
+| Cambiar de implementación comentando el `@Binds` (23/11, 25/11) | Un `@Qualifier` o variantes de compilación |
+| `refreshToke` sin la `n` (23/11) | El nombre del JSON o `@SerializedName`: si no coincide, Gson deja `null` |
+| `logout()` vacío en el repositorio y con `TODO()` en la API (23/11, 25/11) | Escribirlo: `TODO()` lanza `NotImplementedError` si se llama |
+| `search()` de lugares en `AuthRepository` (25/11) | Su propia API y su propio repositorio |
+| Permisos de ubicación declarados y sin usar (27/11) | Quitar del manifest lo que no uses |
+| No se usa `shouldShowRationale` (27/11) | Explicar por qué se pide. Mira [Permisos](/docs/2-dam/kotlin/multimedia/permisos) |
+| `onBack` sin usar en la pantalla de la cámara (27/11, 30/11) | Un botón para volver |
+| `camera.kt` con `package com.example.test` (27/11) | El paquete de su carpeta |
+| El comentario "o cambia el lente", que no coincide con el código (27/11, 30/11) | Borrarlo: el efecto solo depende de `lifecycleOwner` |
 
 ## Fechas como texto
 
@@ -398,7 +781,7 @@ if (_taskList.add(newTask)) {
     <Opcion>Retrofit reintenta la petición</Opcion>
   </Pregunta>
   <Pregunta tipo="vf" enunciado="Llamar a `viewModel.load()` dentro del cuerpo de un composable hace que se cargue una sola vez." respuesta={false} explicacion="El cuerpo de un composable se ejecuta en cada recomposición. La carga va en el `init` del ViewModel (o, si hace falta desde la pantalla, en un `LaunchedEffect`)." />
-  <Pregunta enunciado="¿Qué tiene de malo `provideHttpClient()` en el `NetworkModule` de clase?" explicacion="Devuelve la API, no un cliente HTTP, y lo crea todo en una función: no se puede reutilizar Retrofit ni meter OkHttp.">
+  <Pregunta enunciado="¿Qué tiene de malo `provideHttpClient()` en el `NetworkModule` de PokeApp2627 (26/10)?" explicacion="Devuelve la API, no un cliente HTTP, y lo crea todo en una función: no se puede reutilizar Retrofit ni meter OkHttp.">
     <Opcion>Que le falta `@Singleton`</Opcion>
     <Opcion correcta>Que se llama como un cliente HTTP pero devuelve la API, y lo hace todo en una función</Opcion>
     <Opcion>Que no usa Gson</Opcion>
@@ -413,6 +796,22 @@ if (_taskList.add(newTask)) {
     <Opcion correcta>Porque `_state` era una variable normal, no observable</Opcion>
     <Opcion>Porque `copy()` no crea un objeto nuevo</Opcion>
   </Pregunta>
+  <Pregunta enunciado="El 16/11, la PokeApp con Room se cerraba en el segundo arranque y se comentó el `init` del repositorio. ¿Qué problema deja ese arreglo?" explicacion="Con el `init` comentado la app ya no se cae, pero tampoco hay carga inicial: en una instalación limpia la lista saldría vacía.">
+    <Opcion>Que Room borra la tabla</Opcion>
+    <Opcion correcta>Que ya nadie llama a `refresh()`</Opcion>
+    <Opcion>Que no compila</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="¿Por qué `message!!` cerraba la app del login (23/11) nada más abrirla?" explicacion="El valor inicial es `Result.failure(UserIsNotLoggedInException())`, y esa excepción no lleva mensaje: `message` es `null`.">
+    <Opcion>Porque la contraseña estaba mal</Opcion>
+    <Opcion correcta>Porque la excepción inicial no tiene mensaje y `message` es `null`</Opcion>
+    <Opcion>Porque `Result` no guarda excepciones</Opcion>
+  </Pregunta>
+  <Pregunta tipo="vf" enunciado="`popUpTo<Routes.AuthFeature>()`, sin `inclusive`, pide quitar de la pila también el propio grafo `AuthFeature`." respuesta={false} explicacion="Solo pide quitar lo que hay por encima. Para pedir que salga también el grafo hace falta `inclusive = true`." />
+  <Pregunta enunciado="¿Qué pasa con el token del interceptor de clase (25/11) cuando el flujo pasa a `Result.failure`?" explicacion="La variable `user` solo se actualiza si `result.isSuccess`, así que se queda el usuario anterior y se sigue mandando su token.">
+    <Opcion>Se borra solo</Opcion>
+    <Opcion correcta>Se queda el anterior y se sigue mandando</Opcion>
+    <Opcion>OkHttp rechaza la petición</Opcion>
+  </Pregunta>
 </Quiz>
 
 <Flashcards titulo="Repaso: prácticas raras">
@@ -420,6 +819,10 @@ if (_taskList.add(newTask)) {
   <Tarjeta frente="`body()!!`">Si la API falla, `body()` es `null` y la app se cae. Comprueba `isSuccessful` y que no sea `null`.</Tarjeta>
   <Tarjeta frente="`load()` dentro del composable">Se ejecuta en cada recomposición. La carga va en el `init` del ViewModel.</Tarjeta>
   <Tarjeta frente="`@Provides` sin `@Singleton`">Hilt crea un objeto nuevo en cada inyección. Para Room y Retrofit, pon `@Singleton`.</Tarjeta>
+  <Tarjeta frente="`@Insert` con datos que se vuelven a descargar">Los ids ya están en la tabla. Usa `@Upsert`, que inserta o actualiza.</Tarjeta>
+  <Tarjeta frente="`message!!` de una excepción">`message` puede ser `null`. Mira el tipo con `is` y usa `message ?: "texto"`.</Tarjeta>
+  <Tarjeta frente="`inclusive = true` en `popUpTo`">Saca de la pila también el destino al que se vuelve, no solo lo que tiene encima.</Tarjeta>
+  <Tarjeta frente="Red sin `try`/`catch`">Sin conexión, Retrofit lanza `IOException`; en un `viewModelScope.launch` sin capturar, la app se cierra.</Tarjeta>
   <Tarjeta frente="`mapNotNull`">Como `map`, pero se salta los resultados `null`.</Tarjeta>
   <Tarjeta frente="Fechas">`LocalDate` en el modelo; texto ISO (`"2026-12-31"`) en el DTO y en Room.</Tarjeta>
 </Flashcards>

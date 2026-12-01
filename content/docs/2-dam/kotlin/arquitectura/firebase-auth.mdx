@@ -1,0 +1,391 @@
+---
+title: Firebase Auth
+description: Firebase como otra implementación del login. FirebaseAuth con @Provides, el listener de sesión, signInWithEmailAndPassword con await, runCatching y el cambio de fuente con un solo @Binds.
+icon: KeyRound
+---
+
+En [Login y sesión](/docs/2-dam/kotlin/arquitectura/login-y-sesion) el login se comprueba contra datos escritos en el código. **Firebase Auth** es un servicio de Google que hace esa comprobación de verdad: guarda los usuarios, valida las contraseñas y mantiene la sesión. Aquí entra como **otra implementación** de la misma interfaz.
+
+<DeClase fecha="23/11" proyecto="ToDoOfflineFirst" rama="login" />
+
+<Callout type="idea" title="Lo que vas a aprender">
+  - Proveer `FirebaseAuth` con Hilt.
+  - Enterarte de los cambios de sesión con un listener.
+  - Esperar una `Task` de Firebase con `await()`.
+  - Cambiar de implementación tocando solo el `@Binds`.
+  - Ver dos fallos del código de clase y cómo se arreglan.
+</Callout>
+
+## Qué hace falta en el proyecto
+
+<NoSeVio titulo="La configuración de Firebase">
+  La consola de Firebase, el plugin de Google Services, las líneas de Gradle y la librería de `await()` no se ven el 23/11: `AuthFirebase.kt` y el archivo `google-services.json` (en el módulo `app`) ya estaban. El 27/11 se leen `firebase-bom` y `firebase-auth`, con la versión del BOM en letra pequeña: <Dudoso nota="Letra pequeña en la captura.">35.2.0</Dudoso>.
+</NoSeVio>
+
+<NoDadoEnClase>
+  Los pasos habituales, que no se vieron en clase:
+
+  1. Crear el proyecto en la consola de Firebase y registrar la app con su nombre de paquete.
+  2. En Authentication, activar el método de correo y contraseña y crear algún usuario.
+  3. Descargar `google-services.json` y dejarlo en el módulo `app`.
+  4. Aplicar el plugin `com.google.gms.google-services` y añadir el BOM y `firebase-auth`.
+  5. Para `await()`, la librería `kotlinx-coroutines-play-services`.
+</NoDadoEnClase>
+
+## Proveer FirebaseAuth con Hilt
+
+`FirebaseAuth` es una clase de una librería: no le puedes poner `@Inject constructor`. Por eso se da con un `@Provides`, en un [módulo](/docs/2-dam/kotlin/arquitectura/hilt-modulos) aparte que es una `class`:
+
+```kotlin title="features/auth/di/AuthModule.kt (parte de abajo)"
+@Module
+@InstallIn(SingletonComponent::class)
+class FirebaseModule {
+    @Provides
+    @Singleton
+    fun providesFirebaseAuth(): FirebaseAuth {
+        return Firebase.auth
+    }
+}
+```
+
+## La implementación
+
+El 25/11 la clase se llama `AuthRemoteFirebase` y la interfaz, `AuthRemoteDatasource`.
+
+<Recorrido
+  titulo="features/auth/data/remote/AuthFirebase.kt (23/11)"
+  lenguaje="kotlin"
+  codigo={`class AuthFirebase @Inject constructor(
+    private val auth: FirebaseAuth
+): AuthDatasource {
+    private val _user: MutableStateFlow<Result<User>>
+            = MutableStateFlow(Result.failure(UserIsNotLoggedInException()))
+    override val user: Flow<Result<User>> = _user.asStateFlow()
+
+    init {
+        auth.addAuthStateListener {
+            val user = auth.currentUser
+            if (user != null) {
+                _user.value = Result.success(User(
+                    email = user.email!!,
+                    token = user.getIdToken(false).toString()
+                ))
+            }
+            else {
+                _user.value = Result.failure(UserIsNotLoggedInException())
+            }
+        }
+    }
+
+    override suspend fun login(email: String, password: String) {
+        val result = runCatching {
+            auth.signInWithEmailAndPassword(email, password).await()
+        }
+    }
+
+    override suspend fun logout() = auth.signOut()
+}`}
+>
+  <Paso lineas="1-3" titulo="Firebase llega por el constructor">
+    Hilt pasa el `FirebaseAuth` del `FirebaseModule`. La clase cumple la misma interfaz que la fuente falsa.
+  </Paso>
+  <Paso lineas="4-6" titulo="El mismo flujo">
+    Igual que en `AuthFakeLogin`: un flujo que empieza en "no ha entrado nadie".
+  </Paso>
+  <Paso lineas="8-10" titulo="El listener">
+    `addAuthStateListener` avisa al registrarlo y cada vez que cambia la sesión. `auth.currentUser` es el usuario, o `null` si no hay.
+  </Paso>
+  <Paso lineas="11-19" titulo="Traducir a Result">
+    Con usuario, `success`; sin usuario, `failure`. El `token` tiene un fallo que se explica abajo.
+  </Paso>
+  <Paso lineas="23-27" titulo="Entrar">
+    `signInWithEmailAndPassword` devuelve una `Task` y `await()` la espera dentro de la corrutina. `runCatching` recoge la excepción si falla. El éxito no se trata aquí: lo trata el listener.
+  </Paso>
+  <Paso lineas="29" titulo="Salir">
+    Cerrar sesión en Firebase es una línea. Al hacerlo salta el listener, que publica el `failure`. (En clase nadie llega a llamarla: `AuthRepositoryImpl.logout()` está vacío.)
+  </Paso>
+</Recorrido>
+
+En el código de clase, debajo del `runCatching` hay un bloque que trata `result`, pero **está comentado** con `/* */`.
+
+<Flujo
+  titulo="Entrar con Firebase"
+  nodos={["LoginViewModel", "AuthFirebase", "FirebaseAuth"]}
+>
+  <Mensaje de="AuthFirebase" a="FirebaseAuth" titulo="addAuthStateListener">
+    Al crearse, registra el listener. Firebase avisa enseguida con la sesión que haya.
+  </Mensaje>
+  <Mensaje de="LoginViewModel" a="AuthFirebase" titulo="login(email,password)">
+    El ViewModel ya está en `LogginIn`. La llamada pasa por el repositorio.
+  </Mensaje>
+  <Mensaje de="AuthFirebase" a="FirebaseAuth" titulo="signIn... .await()">
+    Se espera la respuesta sin bloquear.
+  </Mensaje>
+  <Mensaje de="FirebaseAuth" a="AuthFirebase" tipo="respuesta" titulo="onAuthStateChanged">
+    Si va bien, cambia la sesión y salta el listener.
+  </Mensaje>
+  <Mensaje de="AuthFirebase" a="LoginViewModel" tipo="respuesta" titulo="Result.success(User)">
+    El listener cambia `_user` y el `collect` del ViewModel publica `LoggedIn`.
+  </Mensaje>
+</Flujo>
+
+<Callout title="Qué pasa al volver a abrir la app">
+  El SDK de Firebase guarda la sesión en el móvil. Si ya habías entrado, el primer aviso del listener trae el usuario, el ViewModel pasa a `LoggedIn` y se navega a las tareas sin escribir nada. Es lo que se deduce del código: en clase no se ve esa prueba.
+</Callout>
+
+### Depurarlo
+
+En clase se pusieron puntos de ruptura dentro del listener y en el `collect` de `MainActivity`. Se ve que el listener salta (`onAuthStateChanged`) y, en el `collect`, que `it` es primero `AppUiState$Loading` y después `Loaded(darkMode=false)`. Es una buena forma de seguir un flujo: un punto donde se publica y otro donde se recoge.
+
+## Cambiar de implementación con @Binds
+
+Los tres DataSource cumplen `AuthDatasource`. El módulo dice cuál se usa:
+
+```kotlin title="features/auth/di/AuthModule.kt (final del 23/11)"
+@Module
+@InstallIn(SingletonComponent::class)
+interface AuthModule {
+
+    @Binds
+    @Singleton
+    fun bindsAuthRepository(r: AuthRepositoryImpl): AuthRepository
+
+    @Binds
+    @Singleton
+    fun bindsAuthRemoteDatasource(ds: SocietyDatasource): AuthDatasource
+    //fun bindsAuthRemoteDatasource(ds: AuthFirebase): AuthDatasource
+    //fun bindsAuthRemoteDatasource(ds: AuthFakeLogin): AuthDatasource
+
+
+}
+```
+
+Al acabar la clase estaba activa la de la API; antes lo estaba la de `AuthFirebase`. Cambiar de una a otra es dejar **una** línea sin comentar: ni el repositorio, ni el ViewModel, ni la pantalla se enteran. En clase, con una línea repetida (mismo nombre y mismo parámetro), el editor marcó 2 errores. Y aunque los parámetros fueran distintos, con dos `@Binds` del mismo tipo Hilt no sabría cuál elegir y no compilaría.
+
+Ojo con lo contrario: **añadir una función a la interfaz obliga a implementarla en las tres clases**, aunque dos no se usen. El 25/11, al añadir `search()`, no compilaba con `is not abstract and does not implement abstract member`.
+
+<NoSeVio titulo="El cambio a Firebase">
+  No se ve cuándo se cambió el `@Binds` de `AuthFakeLogin` a `AuthFirebase`, ni cuándo se comentó el bloque que trataba `result`.
+</NoSeVio>
+
+<Callout type="warn" title="Comentar líneas funciona, pero obliga a tocar código cada vez">
+  Para cambiar de fuente en un proyecto real se usan variantes de compilación o un `@Qualifier`. <NoDadoEnClase inline />
+</Callout>
+
+## Dos fallos del código de clase
+
+### El login que se queda cargando
+
+Con una contraseña mala, la pantalla enseña la rueda de carga y, según el código, no sale de ahí: `runCatching` se queda con la excepción, nadie mira `result`, la sesión no cambia, el listener no salta y `user` no emite nada. No se llega a ver corregido.
+
+<Comparar titulo="Tratar el fallo del login">
+  <Lado tipo="evitar">
+
+```kotlin
+override suspend fun login(email: String, password: String) {
+    val result = runCatching {
+        auth.signInWithEmailAndPassword(email, password).await()
+    }
+    // el tratamiento de result está comentado
+}
+```
+
+El fallo se pierde. Además, `runCatching` atrapa cualquier excepción, también la de cancelación de la corrutina.
+
+  </Lado>
+  <Lado tipo="bien">
+
+```kotlin
+override suspend fun login(email: String, password: String) {
+    try {
+        auth.signInWithEmailAndPassword(email, password).await()
+    } catch (e: FirebaseAuthException) {
+        _user.value = Result.failure(CredentialsNotValidException())
+    } catch (e: FirebaseException) {
+        _user.value = Result.failure(e)
+    }
+}
+```
+
+<NoDadoEnClase inline /> `FirebaseAuthException` agrupa los fallos de la autenticación (contraseña mala, usuario que no existe o desactivado), y `FirebaseException`, su clase padre, recoge el resto (por ejemplo, sin red). El éxito lo sigue tratando el listener. El ViewModel tiene que enseñar un mensaje también para el segundo caso: con el `collect` de clase, volvería a `Initial`.
+
+  </Lado>
+</Comparar>
+
+### El token que no es el token
+
+`getIdToken(false)` no devuelve un texto, sino una `Task`. Con `toString()` sale la descripción del objeto `Task`, no el token. Hay que esperarla y leer su `token`, y `await()` es `suspend`, así que no cabe directamente en el listener. Una solución es convertir el listener en un flujo con `callbackFlow`:
+
+<Comparar titulo="Sacar el token de Firebase">
+  <Lado tipo="evitar">
+
+```kotlin
+auth.addAuthStateListener {
+    val user = auth.currentUser
+    if (user != null) {
+        _user.value = Result.success(User(
+            email = user.email!!,
+            token = user.getIdToken(false).toString()
+        ))
+    }
+    // ...
+}
+```
+
+Ese `token` no sirve para ninguna API, y el listener no se quita nunca (aquí no se nota, porque la clase vive lo mismo que la app).
+
+  </Lado>
+  <Lado tipo="bien">
+
+```kotlin
+class AuthFirebase @Inject constructor(
+    private val auth: FirebaseAuth
+) : AuthDatasource {
+
+    private val failures = MutableSharedFlow<Result<User>>()
+
+    private val session: Flow<Result<User>> = callbackFlow<FirebaseUser?> {
+        val listener = FirebaseAuth.AuthStateListener { trySend(it.currentUser) }
+        auth.addAuthStateListener(listener)
+        awaitClose { auth.removeAuthStateListener(listener) }
+    }.map { toResult(it) }
+
+    override val user: Flow<Result<User>> = merge(session, failures)
+
+    private suspend fun toResult(user: FirebaseUser?): Result<User> {
+        if (user == null) return Result.failure(UserIsNotLoggedInException())
+        return try {
+            val token = user.getIdToken(false).await().token
+            Result.success(User(email = user.email ?: "", token = token ?: ""))
+        } catch (e: FirebaseException) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun login(email: String, password: String) {
+        try {
+            auth.signInWithEmailAndPassword(email, password).await()
+        } catch (e: FirebaseAuthException) {
+            failures.emit(Result.failure(CredentialsNotValidException()))
+        } catch (e: FirebaseException) {
+            failures.emit(Result.failure(e))
+        }
+    }
+
+    override suspend fun logout() = auth.signOut()
+}
+```
+
+<NoDadoEnClase inline /> `callbackFlow` convierte el listener en un flujo: `trySend` publica y `awaitClose` lo quita cuando se deja de escuchar. El `map` de un flujo admite funciones `suspend`, así que ahí sí se puede esperar el token. `merge` junta los cambios de sesión y los fallos del login.
+
+  </Lado>
+</Comparar>
+
+## Practica
+
+<CompletarCodigo
+  titulo="El módulo de Firebase"
+  lenguaje="kotlin"
+  codigo={`@Module
+@InstallIn([[SingletonComponent]]::class)
+class FirebaseModule {
+    @[[Provides]]
+    @Singleton
+    fun providesFirebaseAuth(): [[FirebaseAuth]] {
+        return Firebase.auth
+    }
+}`}
+/>
+
+<Quiz titulo="Test: Firebase Auth" descripcion="7 preguntas">
+  <Pregunta enunciado="¿Por qué `FirebaseAuth` se da a Hilt con `@Provides` y no con `@Binds`?" explicacion="Es una clase de librería que se consigue con `Firebase.auth`: hay que escribir cómo se obtiene. `@Binds` solo ata una interfaz a una implementación que Hilt ya sabe crear.">
+    <Opcion correcta>Porque es de una librería y hay que decir cómo se obtiene</Opcion>
+    <Opcion>Porque `@Binds` no admite `@Singleton`</Opcion>
+    <Opcion>Porque es una interfaz</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="Con `AuthFirebase`, ¿quién publica el `Result.success` cuando el login va bien?" explicacion="`login()` solo llama a Firebase. Al cambiar la sesión salta el listener, que es quien cambia `_user`.">
+    <Opcion>La función `login()`</Opcion>
+    <Opcion correcta>El listener de `addAuthStateListener`</Opcion>
+    <Opcion>`LoginViewModel`</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="¿Qué hace `await()` sobre la `Task` de Firebase?" explicacion="Suspende la corrutina hasta que la `Task` termina, sin bloquear el hilo. Si la `Task` falla, lanza la excepción.">
+    <Opcion>Bloquea el hilo principal hasta que termina</Opcion>
+    <Opcion correcta>Suspende la corrutina hasta que termina</Opcion>
+    <Opcion>Convierte la `Task` en un `Flow`</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="Con el código de clase y una contraseña mala, ¿qué pasa en la pantalla?" explicacion="`runCatching` recoge el fallo, pero nadie mira `result`. `user` no cambia y el ViewModel se queda en `LogginIn`.">
+    <Opcion>Sale el mensaje de error</Opcion>
+    <Opcion>La app se cierra</Opcion>
+    <Opcion correcta>Se queda con la rueda de carga</Opcion>
+  </Pregunta>
+  <Pregunta tipo="vf" enunciado="`user.getIdToken(false).toString()` devuelve el token de Firebase." respuesta={false} explicacion="`getIdToken` devuelve una `Task`. Hay que esperarla con `await()` y leer su propiedad `token`." />
+  <Pregunta enunciado="Con la clase de la API ya escrita, ¿qué se tocó para pasar de Firebase a la API propia?" explicacion="Solo la línea del `@Binds` en `AuthModule`. Las capas de arriba conocen la interfaz.">
+    <Opcion>`LoginViewModel` y `LoginScreen`</Opcion>
+    <Opcion correcta>El `@Binds` de `AuthModule`</Opcion>
+    <Opcion>`AuthRepositoryImpl`</Opcion>
+  </Pregunta>
+  <Pregunta tipo="vf" enunciado="Si añades una función sin cuerpo a `AuthDatasource`, basta con implementarla en la clase que esté activa en el `@Binds`." respuesta={false} explicacion="Todas las clases que implementan la interfaz tienen que escribirla, o no compila. Pasó el 25/11 con `search()`." />
+</Quiz>
+
+<Flashcards titulo="Repaso: Firebase Auth">
+  <Tarjeta frente="`Firebase.auth`">La instancia de `FirebaseAuth`. Se da a Hilt con `@Provides @Singleton`.</Tarjeta>
+  <Tarjeta frente="`addAuthStateListener`">Avisa al registrarlo y cada vez que alguien entra o sale.</Tarjeta>
+  <Tarjeta frente="`auth.currentUser`">El usuario de la sesión, o `null` si no hay nadie dentro.</Tarjeta>
+  <Tarjeta frente="¿Qué devuelve `signInWithEmailAndPassword`?">Una `Task`. Se espera con `await()` dentro de una corrutina.</Tarjeta>
+  <Tarjeta frente="¿Cómo se cierra la sesión de Firebase?">Con `auth.signOut()`. El listener salta y publica el `failure`.</Tarjeta>
+  <Tarjeta frente="¿Qué implementación queda activa al final del 23/11?">`SocietyDatasource`, la de la API propia.</Tarjeta>
+</Flashcards>
+
+## Ejercicios
+
+<Ejercicio titulo="Vuelve a la fuente falsa" dificultad="facil">
+  Deja `AuthModule` de forma que la app use `AuthFakeLogin`. ¿Qué más hay que tocar?
+
+  <Pista>Solo puede haber una función activa que devuelva `AuthDatasource`.</Pista>
+
+  <Solucion>
+
+```kotlin
+@Binds
+@Singleton
+fun bindsAuthRemoteDatasource(ds: AuthFakeLogin): AuthDatasource
+```
+
+Nada más. Las otras dos líneas se quedan comentadas (o se borran), y el resto de la app solo conoce la interfaz.
+
+  </Solucion>
+</Ejercicio>
+
+<Ejercicio titulo="Un mensaje para cada fallo" dificultad="media">
+  Con el `login` corregido, sin red llega un `Result.failure` con una `FirebaseException`. Con el `collect` de clase eso acaba en `Initial`, como si no hubiera pasado nada. Cambia el `else` del `collect` para que enseñe un mensaje distinto, sin enseñar un error al abrir la app.
+
+  <Pista>El único fallo que tiene que acabar en `Initial` es `UserIsNotLoggedInException`.</Pista>
+  <Pista>Usa un `when` con `is` sobre `exceptionOrNull()`.</Pista>
+
+  <Solucion>
+
+```kotlin
+else {
+    _uiState.value = when (result.exceptionOrNull()) {
+        is UserIsNotLoggedInException -> LoginUiState.Initial
+        is CredentialsNotValidException -> LoginUiState.Error("Email o contraseña incorrectos")
+        else -> LoginUiState.Error("No se ha podido iniciar sesión. Inténtalo de nuevo")
+    }
+}
+```
+
+El ViewModel no menciona Firebase: si lo hiciera, cambiar el `@Binds` ya no bastaría para cambiar de fuente.
+
+  </Solucion>
+</Ejercicio>
+
+## Resumen
+
+<Glosario titulo="Conceptos clave">
+  <Termino nombre="FirebaseAuth">Objeto del SDK de Firebase que gestiona usuarios y sesión.</Termino>
+  <Termino nombre="Task">Operación asíncrona de las librerías de Google. Se espera con `await()`.</Termino>
+  <Termino nombre="AuthStateListener">Código que Firebase llama cuando cambia la sesión.</Termino>
+  <Termino nombre="runCatching">Ejecuta un bloque y guarda el valor o la excepción en un `Result`. Si nadie lo mira, el fallo se pierde.</Termino>
+</Glosario>
+
+<MarcarCompletado />

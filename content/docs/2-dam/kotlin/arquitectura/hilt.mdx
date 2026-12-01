@@ -49,7 +49,8 @@ Hilt lee esas anotaciones al compilar, sabe qué hay que crear y en qué orden, 
 | Anotación | Dónde va | Para qué | En clase |
 | --- | --- | --- | --- |
 | `@HiltAndroidApp` | La clase `Application` de tu app | Arranca Hilt y crea el contenedor de toda la app. | 26/10, 13/11 |
-| `@AndroidEntryPoint` | La `Activity` (en clase, `MainActivity`) | Deja que Hilt inyecte cosas en la Activity y en lo que cuelga de ella. | 09/10, 26/10, 13/11 |
+| `@ApplicationContext` | Un parámetro `Context` | Hilt pasa el contexto de la aplicación. | 13/11, 16/11, 18/11 (módulos), 27/11 (ViewModel) |
+| `@AndroidEntryPoint` | La `Activity` (en clase, `MainActivity`) | Deja que Hilt inyecte cosas en la Activity y en lo que cuelga de ella. | 09/10, 26/10, 13/11, 23/11 |
 | `@Inject constructor(...)` | Cualquier clase que Hilt deba crear | Le dice a Hilt "créala con este constructor y pásale esto". | 09/10 y siguientes |
 | `@HiltViewModel` | Cada ViewModel | Hilt crea el ViewModel y le pasa sus dependencias. | 09/10 y siguientes |
 | `@Module` + `@InstallIn` | Una clase o interfaz de configuración | Explica a Hilt cómo crear lo que no puede crear solo (interfaces, Retrofit, Room). | Ver [Módulos de Hilt](/docs/2-dam/kotlin/arquitectura/hilt-modulos) |
@@ -202,14 +203,14 @@ El repositorio del 09/11 pide **dos** DataSource. Hilt crea los dos y se los pas
 ```kotlin
 class SettingsDataStore @Inject constructor(
     private val dataStore: DataStore<Preferences>
-) : SettingsDatasource { /* ... */ }
+) : SettingsDataSource { /* ... */ }
 
 class SettingsRepositoryImpl @Inject constructor(
-    private val settingsDS: SettingsDatasource
+    private val settingsDS: SettingsDataSource
 ) : SettingsRepository { /* ... */ }
 ```
 
-Cada capa recibe la **interfaz** de la de abajo.
+Cada capa recibe la **interfaz** de la de abajo. `SettingsDataStore` es la última: lo que recibe es un objeto de librería, que construye el `DataStoreModule` (en [Módulos de Hilt](/docs/2-dam/kotlin/arquitectura/hilt-modulos)).
 
   </Tab>
 </Tabs>
@@ -288,6 +289,24 @@ Sin la anotación, Hilt no conoce ese ViewModel, así que `hiltViewModel()` inte
   - `@Inject constructor` **sin** `@HiltViewModel`: compila y falla **al abrir la pantalla**, con `NoSuchMethodException` (18/11).
 </Callout>
 
+### Un `Context` en el ViewModel
+
+<DeClase fecha="27/11, 30/11" proyecto="ToDoOfflineFirst" />
+
+`CameraViewModel` necesita un `Context` para arrancar la cámara. Se pide con `@ApplicationContext`, el mismo calificador que se usa en los módulos para Room y DataStore:
+
+```kotlin title="CameraViewModel.kt (27/11, cabecera)"
+@HiltViewModel
+class CameraViewModel
+@Inject constructor(
+    @ApplicationContext val context: Context,
+): ViewModel() {
+    // ...
+}
+```
+
+Es el contexto de la **aplicación**, que vive lo mismo que ella. Un ViewModel no debe guardar el de la Activity, porque sobrevive a sus giros y la retendría en memoria. El resto está en [CameraX](/docs/2-dam/kotlin/multimedia/camerax).
+
 ## `hiltViewModel()` en la pantalla
 
 <DeClase fecha="09/10" proyecto="ToDoApp" />
@@ -309,7 +328,7 @@ fun TaskListScreen(
 - `hiltViewModel()` devuelve el ViewModel ligado al dueño actual. Dentro de un `NavHost`, ese dueño es **la entrada de la pila de navegación** de esa pantalla: el ViewModel vive mientras la pantalla está en la pila y se destruye al salir de ella.
 - Al ser un valor por defecto, en una `@Preview` o en un test se podría pasar otro.
 - La chuleta de Moodle de esa clase ("Arquitectura en Android") resumía cuándo usar cada función: **con Compose, Navigation y Hilt, `hiltViewModel()`**, no `viewModel()`. `viewModel()` usa la fábrica normal, que no sabe pasarle a tu ViewModel sus dependencias.
-- En una Activity no se usa `hiltViewModel()`, sino el delegado `by viewModels()` (13/11). Lo tienes al final de [ViewModel y StateFlow](/docs/2-dam/kotlin/arquitectura/viewmodel-y-stateflow).
+- En una Activity no se usa `hiltViewModel()`, sino el delegado `by viewModels()` (13/11 y 23/11). Lo tienes en [ViewModel y StateFlow](/docs/2-dam/kotlin/arquitectura/viewmodel-y-stateflow).
 
 ### De qué paquete sale
 
@@ -318,12 +337,12 @@ fun TaskListScreen(
 | Paquete | Librería | En clase |
 | --- | --- | --- |
 | `androidx.hilt.navigation.compose` | `androidx.hilt:hilt-navigation-compose` | Es la que se añadió al Gradle el 09/10. |
-| `androidx.hilt.lifecycle.viewmodel.compose` | `androidx.hilt:hilt-lifecycle-viewmodel-compose` (1.4.0 en la documentación) | Es el paquete nuevo. El 18/11 se importó desde aquí. |
+| `androidx.hilt.lifecycle.viewmodel.compose` | `androidx.hilt:hilt-lifecycle-viewmodel-compose` (1.4.0) | Es el paquete nuevo. El 09/10 solo salió en la documentación; desde el 16/11 está en el Gradle de ToDoOfflineFirst y de PokeApp2627, y se importa desde aquí (18/11 y 27/11). |
 
 - El 09/10 no se ve cuál se importó al final: la documentación que se enseñó era la del paquete nuevo, pero la dependencia que se añadió fue <Dudoso nota="La versión no se lee en las capturas.">`hilt-navigation-compose`</Dudoso>.
 
 <NoSeVio titulo="Cannot infer type for type parameter 'VM'">
-  El 09/10, al escribir `viewModel: TaskListViewModel = hiltViewModel()`, salió este error al compilar aunque el tipo estaba escrito. Al rato compiló y la app se instaló bien, pero las capturas no muestran qué lo arregló. Seguramente se compiló mientras Gradle aún sincronizaba.
+  El 09/10, al escribir `viewModel: TaskListViewModel = hiltViewModel()`, salió este error al compilar aunque el tipo estaba escrito. Al rato compiló y la app se instaló bien, pero las capturas no muestran qué lo arregló. El parámetro se escribió **mientras Gradle sincronizaba** (10:09:39), con el aviso del IDE *Not resolved until the project is fully loaded*. Eso apunta a que era por el sync, pero no lo demuestra.
 </NoSeVio>
 
 ## Hilt genera código al compilar
@@ -342,6 +361,8 @@ BUILD SUCCESSFUL`}
 - Al renombrar una interfaz con *Refactor > Rename*, la Factory generada cambiaba también.
 - En la ToDoApp, al pasar el ratón sobre `TaskRepositoryInMemory`, el IDE mostraba "TaskRepositoryInMemory() provides for bindTaskRepository": Hilt enseñando qué constructor usa para cada `@Binds`.
 - Como el código se genera al compilar, **muchos errores de Hilt salen en el Build Output**, no al ejecutar. Lee siempre el **primero** de la lista: un error de Room en KSP también hace que falle Hilt (13/11).
+- Si el error apunta a un archivo generado (el 25/11, `TodoApplication_HiltComponents.java`), ese archivo no se toca: lo útil es la lista de *is injected at* que lo acompaña. Lo tienes en [El ciclo de dependencias](/docs/2-dam/kotlin/arquitectura/hilt-modulos#el-ciclo-de-dependencias).
+- Al depurar puedes acabar dentro de `DoubleCheck` (16/11 y 25/11). Es la clase con la que Dagger implementa `@Singleton` y `Lazy`: estar ahí no quiere decir que el fallo sea de Hilt.
 
 ## Añadir Hilt al proyecto
 
@@ -354,6 +375,18 @@ El 09/10 las dependencias se escribieron directamente en `app/build.gradle.kts`:
 implementation("com.google.dagger:hilt-android:2.60.1")
 ksp("com.google.dagger:hilt-android-compiler:2.60.1")
 implementation("androidx.hilt:hilt-navigation-compose:...")
+```
+
+Los plugins se declararon en el `build.gradle.kts` del proyecto con versión y `apply false`, y en `app` solo con el id:
+
+```kotlin title="build.gradle.kts del proyecto (09/10, fragmento)"
+id("com.google.devtools.ksp") version "2.3.12" apply false
+id("com.google.dagger.hilt.android") version "2.60.1" apply false
+```
+
+```kotlin title="app/build.gradle.kts (09/10, fragmento)"
+id("com.google.devtools.ksp")
+id("com.google.dagger.hilt.android")
 ```
 
 El 13/11 se pasaron al catálogo de versiones, con el plugin declarado en el build raíz y aplicado en `app`:
@@ -463,6 +496,7 @@ dependencies {
   <Tarjeta frente="`@Inject constructor(...)`">Le dice a Hilt cómo crear tu clase y qué pasarle. Sin parámetros: `@Inject constructor()`.</Tarjeta>
   <Tarjeta frente="`@HiltViewModel`">En cada ViewModel. Sin ella, la app se cae con `NoSuchMethodException ... <init> []`.</Tarjeta>
   <Tarjeta frente="`hiltViewModel()`">Devuelve el ViewModel de la pantalla, ligado a su entrada en la pila de navegación. Siempre el mismo mientras la pantalla siga en la pila.</Tarjeta>
+  <Tarjeta frente="Un `Context` en un ViewModel">`@ApplicationContext val context: Context` en el constructor. Es el de la aplicación, no el de la Activity (27/11).</Tarjeta>
   <Tarjeta frente="¿Cuándo trabaja Hilt?">Al compilar: KSP lee las anotaciones y genera las `..._Factory.java`. Por eso muchos errores salen en el Build Output.</Tarjeta>
 </Flashcards>
 

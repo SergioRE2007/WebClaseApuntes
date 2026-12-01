@@ -4,11 +4,11 @@ Web de apuntes interactivos para la clase de **2º DAM** (unos 20 alumnos). Los 
 
 Producción: https://web-clase-apuntes.vercel.app
 
-## Estado (26/11/2026)
+## Estado (01/12/2026)
 
 - **Rama de producción: `claude/focused-ritchie-lt6oij`.** Trabaja en ella o en una rama nueva que salga de ella. `wip/apuntes-curso-2dam` ya está fusionada entera y no tiene nada pendiente.
 - **Publicado:**
-  - Los apuntes de 2º DAM: 105 páginas en 5 asignaturas, con demos en `components/temas/<bloque>/`. 1º DAM se quitó porque ya no sirve.
+  - Los apuntes de 2º DAM (108 páginas contando las de Kotlin que hay en la rama `apuntes/kotlin-noviembre`, sin publicar hasta fusionarla) en 5 asignaturas, con demos en `components/temas/<bloque>/`. 1º DAM se quitó porque ya no sirve.
   - La portada con los módulos en tarjetas.
   - El Tutor IA con herramientas (ver más abajo).
   - El login arreglado (ver "Login por correo" más abajo). Los compañeros ya están entrando.
@@ -20,6 +20,7 @@ Producción: https://web-clase-apuntes.vercel.app
 ## Material de origen de los apuntes
 
 - Los apuntes de 2º DAM salen del material de clase del dueño: `TodoTFG-Apuntes/` (resúmenes "Lo dado en clase", `Clases/`, `Requisitos/`) y `Extras para TodoTFG/`, cuyo "Contexto para la web.md" tiene las reglas.
+- **Capturas de clase en `kotlin/`** (1,4 GB, ignorada por git: enseñan nombres y notificaciones, nunca se suben). Las notas de los agentes están en `kotlin/_notas/` y los resúmenes verificados en `Clases/Android/<fecha> (capturas nuevas).md`. No se publica nada del proyecto InkPiki (es de un alumno) ni la URL de la API de clase.
 - **No está en git** (va en `.gitignore`). Está en el historial (commit `343b6c0`, incluido en la rama de producción). Para recuperarlo en otro PC, sin que vuelva a git:
   ```bash
   git restore --source=343b6c0 --worktree -- TodoTFG-Apuntes "Extras para TodoTFG"

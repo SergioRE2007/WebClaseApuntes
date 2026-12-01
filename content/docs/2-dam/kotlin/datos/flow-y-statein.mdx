@@ -100,10 +100,10 @@ class PokemonListViewModel @Inject constructor(
 ) : ViewModel() {
 
     val state: StateFlow<PokemonListScreenState> = _repository.pokemons
-        .map<List<Pokemon>, PokemonListScreenState> { PokemonListScreenState.Loaded(pokemons = it) }
+        .map<List<Pokemon>, PokemonListScreenState> { PokemonListScreenState.Loaded(it) }
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+            started = SharingStarted.WhileSubscribed(5_000L),
             initialValue = PokemonListScreenState.Loading
         )
 }
@@ -136,7 +136,20 @@ sealed class PokemonListScreenState {
 
 - Con esto **ya no hacen falta** ni `MutableStateFlow` ni `init { viewModelScope.launch { ... } }`.
 - El tooltip de `WhileSubscribed` enseña sus valores por defecto: `stopTimeoutMillis = 0` y `replayExpirationMillis = Long.MAX_VALUE` (el último valor se guarda para siempre, aunque se pare el flujo de arriba).
-- En las capturas la lambda sale como `Loaded(it)` en unas y `Loaded(pokemons = it)` en otras. Las dos valen.
+- El `pokemons =` de `Loaded(it)` y el `stopTimeoutMillis =` de `WhileSubscribed(5_000L)` que se ven en algunas capturas son pistas de parámetro del IDE: no están escritos.
+
+### Los cuatro pasos de `uiState`
+
+En clase la propiedad, que al principio se llamaba `uiState`, se construyó por pasos, con error hasta el último:
+
+| Paso | Qué se escribió | Por qué da error |
+| --- | --- | --- |
+| 1 (13:06:48) | `private val uiState: StateFlow<PokemonListScreenState>` | Una propiedad sin valor ni *getter*. |
+| 2 (13:06:58) | `= _repository.pokemons` | Es un `Flow<List<Pokemon>>` y se espera un `StateFlow` de estados. |
+| 3 (13:08:34) | `.map<List<Pokemon>, PokemonListScreenState> { ... }` | Ya es un `Flow<PokemonListScreenState>`, pero no un `StateFlow`. |
+| 4 (13:13:20) | `.stateIn(...)` | Ya no hay error: los tipos coinciden. |
+
+El texto de los errores no se lee en las capturas: el porqué de cada paso se deduce de los tipos.
 
 ### Antes y después
 
@@ -165,10 +178,10 @@ El ViewModel **pide** los datos una vez y los guarda él.
 
 ```kotlin
 val state: StateFlow<PokemonListScreenState> = _repository.pokemons
-    .map<List<Pokemon>, PokemonListScreenState> { PokemonListScreenState.Loaded(pokemons = it) }
+    .map<List<Pokemon>, PokemonListScreenState> { PokemonListScreenState.Loaded(it) }
     .stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+        started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = PokemonListScreenState.Loading
     )
 ```
@@ -178,7 +191,7 @@ El ViewModel **escucha** al repositorio: si el `Flow` emite otra lista, el estad
   </Lado>
 </Comparar>
 
-En clase la versión anterior se deja comentada con `/** ... */` para compararlas. El cierre `*/` no se ve en ninguna captura <Dudoso nota="Se supone que se cerró, porque desaparecen los 8 errores." />.
+En clase la versión anterior se deja comentada con `/** ... */` para compararlas. En el ViewModel de la lista el cierre `*/` no se ve en ninguna captura <Dudoso nota="Se supone que se cerró, porque desaparecen los 8 errores." />; en el del detalle sí. `/**` es para documentación (KDoc): para comentar código basta con `/* */`, y como está en Git, lo mejor es borrarlo.
 
 ## Pruébalo: `WhileSubscribed` y el giro de pantalla
 
@@ -196,7 +209,7 @@ Lo que enseña:
 
 La pantalla sigue leyendo el estado igual que antes:
 
-```kotlin title="ui/PokemonListScreen.kt (fragmento)"
+```kotlin title="ui/PokmeonListScreen.kt (fragmento; la errata es del proyecto)"
 val state by viewModel.state.collectAsStateWithLifecycle()
 when (state) {
     PokemonListScreenState.Initial -> PokemonListScreen(modifier = modifier, toDetail = toDetail)
@@ -226,12 +239,34 @@ val uiState: StateFlow<SettingsUiState> = settingsRepository.settings
     .map<Boolean, SettingsUiState> { SettingsUiState(it) }
     .stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+        started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = SettingsUiState()
     )
 ```
 
 Está completo en [DataStore](/docs/2-dam/kotlin/datos/datastore). El estado de detalle, que también usa `map` y `stateIn`, está en [Offline-first](/docs/2-dam/kotlin/datos/offline-first).
+
+## Dos `map` que se combinan
+
+<DeClase fecha="16/11" proyecto="PokeApp2627 y ToDoOfflineFirst" />
+
+Con Room, el DAO da un `Flow` de **entidades** y la app quiere un `Flow` del **modelo**. La conversión se hace en el datasource:
+
+```kotlin title="De entidad a modelo, en la PokeApp2627 (fragmentos)"
+fun List<PokemonEntity>.toModel() = this.map(PokemonEntity::toModel)
+
+override val pokemons: Flow<List<Pokemon>>
+= dao.observeAll()
+    .map(List<PokemonEntity>::toModel)
+```
+
+Son dos `map` distintos: el de `Flow` transforma **cada emisión** (la lista entera) y, dentro, el de `List` transforma **cada elemento**. `List<PokemonEntity>::toModel` es una referencia a la función de extensión. Está completo en [Offline-first](/docs/2-dam/kotlin/datos/offline-first).
+
+## Recoger un `Flow` a mano: `collect`
+
+<DeClase fecha="23/11, 25/11" proyecto="ToDoOfflineFirst" />
+
+No todo acaba en `stateIn`. En el login, el `LoginViewModel` recoge el `Flow<Result<User>>` del repositorio en su `init`, y como `collect` es `suspend`, va dentro de `viewModelScope.launch`. Está en [Login y sesión](/docs/2-dam/kotlin/arquitectura/login-y-sesion). El 25/11 se recoge el del datasource remoto para sacar el token, en [OkHttp y el token](/docs/2-dam/kotlin/datos/okhttp-y-token).
 
 ## Practica
 
@@ -240,10 +275,10 @@ Está completo en [DataStore](/docs/2-dam/kotlin/datos/datastore). El estado de 
   enunciado="Completa el ViewModel para que su estado salga del Flow del repositorio."
   lenguaje="kotlin"
   codigo={`val state: StateFlow<PokemonListScreenState> = _repository.pokemons
-    .[[map]]<List<Pokemon>, PokemonListScreenState> { PokemonListScreenState.Loaded(pokemons = it) }
+    .[[map]]<List<Pokemon>, PokemonListScreenState> { PokemonListScreenState.Loaded(it) }
     .[[stateIn]](
         scope = [[viewModelScope]],
-        started = SharingStarted.[[WhileSubscribed]](stopTimeoutMillis = 5_000L),
+        started = SharingStarted.[[WhileSubscribed]](5_000L),
         [[initialValue]] = PokemonListScreenState.Loading
     )`}
 />
@@ -276,6 +311,12 @@ Está completo en [DataStore](/docs/2-dam/kotlin/datos/datastore). El estado de 
     <Opcion correcta>Para que el resultado sea `Flow<PokemonListScreenState>` y no `Flow<Loaded>`</Opcion>
     <Opcion>Para que sea más rápido</Opcion>
   </Pregunta>
+  <Pregunta enunciado="Declaras `val uiState: StateFlow<PokemonListScreenState>` y le asignas `_repository.pokemons.map<List<Pokemon>, PokemonListScreenState> { ... }`. Sigue habiendo error. ¿Qué falta?" explicacion="`map` devuelve un `Flow`, y el tipo declarado es `StateFlow`. `stateIn` hace la conversión.">
+    <Opcion>`emit`</Opcion>
+    <Opcion correcta>`stateIn`</Opcion>
+    <Opcion>`collect`</Opcion>
+  </Pregunta>
+  <Pregunta tipo="vf" enunciado="`collect` se puede llamar directamente en el `init` de un ViewModel, sin lanzar una corrutina." respuesta={false} explicacion="`collect` es `suspend`: en un `init` va dentro de `viewModelScope.launch { }`." />
   <Pregunta enunciado="Al renombrar `uiState` a `state` salió *Cannot access 'val state'*. ¿Por qué?" explicacion="La propiedad era `private` y la pantalla no podía leerla. Se hizo pública.">
     <Opcion>Porque `state` es una palabra reservada</Opcion>
     <Opcion correcta>Porque la propiedad era `private`</Opcion>
@@ -289,6 +330,7 @@ Está completo en [DataStore](/docs/2-dam/kotlin/datos/datastore). El estado de 
   <Tarjeta frente="`StateFlow`">Un `Flow` que siempre tiene un valor actual. Es lo que el ViewModel enseña a la pantalla.</Tarjeta>
   <Tarjeta frente="`stateIn(scope, started, initialValue)`">Convierte un `Flow` en `StateFlow`: en qué ámbito se recoge, cuándo se escucha y qué valor tiene al principio.</Tarjeta>
   <Tarjeta frente="`WhileSubscribed(5_000L)`">Escucha mientras haya alguien recogiendo y 5 s más. Sobrevive al giro de pantalla.</Tarjeta>
+  <Tarjeta frente="Los dos `map` de `dao.observeAll().map(List<PokemonEntity>::toModel)`">El de `Flow` transforma cada emisión, que es la lista entera. Dentro, el de `List` transforma cada elemento.</Tarjeta>
   <Tarjeta frente="Valores por defecto de `WhileSubscribed`">`stopTimeoutMillis = 0` y `replayExpirationMillis = Long.MAX_VALUE`.</Tarjeta>
 </Flashcards>
 
@@ -347,7 +389,7 @@ class TaskListViewModel @Inject constructor(
         .map<List<Task>, TaskListScreenState> { TaskListScreenState.Success(it) }
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+            started = SharingStarted.WhileSubscribed(5_000L),
             initialValue = TaskListScreenState.Loading
         )
 }

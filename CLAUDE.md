@@ -8,14 +8,14 @@ Producción: https://web-clase-apuntes.vercel.app
 
 - **Rama de producción: `claude/focused-ritchie-lt6oij`.** Trabaja en ella o en una rama nueva que salga de ella. `wip/apuntes-curso-2dam` ya está fusionada entera y no tiene nada pendiente.
 - **Publicado:**
-  - Los apuntes de 2º DAM (108 páginas, con Kotlin hasta la clase del 30/11) en 5 asignaturas, con demos en `components/temas/<bloque>/`. 1º DAM se quitó porque ya no sirve.
+  - Los apuntes de 2º DAM (109 páginas, con Kotlin hasta la clase del 30/11) en 5 asignaturas, con demos en `components/temas/<bloque>/`. 1º DAM se quitó porque ya no sirve.
   - La portada con los módulos en tarjetas.
   - El Tutor IA con herramientas (ver más abajo).
   - El login arreglado (ver "Login por correo" más abajo). Los compañeros ya están entrando.
 - **Pendiente o por revisar:**
   - El enlace nuevo del correo (`/auth/confirm`) aún no se ha visto funcionar con un alumno real: compruébalo en los logs de Supabase.
   - El tutor nuevo aún no se ha probado con una conversación real. Si falla, mira los logs de Vercel de `/api/chat`.
-  - SGE e IPE II salen en el menú sin apuntes.
+  - SGE solo tiene el PEP 8 (sale del documento oficial, no de clase) e IPE II sigue sin apuntes.
 
 ## Material de origen de los apuntes
 

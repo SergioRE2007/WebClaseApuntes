@@ -1,0 +1,284 @@
+---
+title: "PEP 8: guía de estilo de Python"
+description: "Las reglas del PEP 8 con ejemplos de cómo sí y cómo no: indentación, líneas, imports, espacios, nombres, comentarios y recomendaciones de programación."
+icon: FileCode
+---
+
+El **PEP 8** es la guía de estilo oficial de Python: dice cómo colocar, espaciar y nombrar el código para que cualquiera lo lea sin esfuerzo. No cambia lo que hace el programa, sino lo fácil que es entenderlo.
+
+<Callout type="info" title="De dónde sale esta página">
+  Es un resumen del documento oficial, [peps.python.org/pep-0008](https://peps.python.org/pep-0008/), y no de capturas de clase. Los ejemplos están adaptados.
+</Callout>
+
+## La idea principal
+
+El código se lee muchas más veces de las que se escribe. Por eso importa la coherencia, en este orden: dentro de una función o módulo, dentro del proyecto y con la guía.
+
+Puedes saltarte una regla si aplicarla hace el código menos legible, si el código de alrededor sigue otro estilo, si el código es anterior a la regla y no hay otro motivo para tocarlo o si tiene que funcionar en versiones antiguas de Python. **No rompas la compatibilidad solo por cumplir el PEP 8.** Y si el proyecto tiene su propia guía, manda la del proyecto.
+
+## Indentación
+
+**4 espacios** por nivel. Se prefieren los espacios. Los tabuladores son solo para código que ya los usa, y Python no deja mezclarlos.
+
+<Tabs items={['Así sí', 'Así no']}>
+  <Tab value="Así sí">
+
+```python
+# Alineado con el paréntesis
+total = sumar(precio, iva,
+              descuento)
+
+# Sangría francesa: nada detrás del paréntesis
+total = sumar(
+    precio, iva,
+    descuento)
+
+# En un def, un nivel más para distinguir los parámetros
+def sumar(
+        precio, iva,
+        descuento):
+    return precio + iva - descuento
+```
+
+  </Tab>
+  <Tab value="Así no">
+
+```python
+# Argumentos en la primera línea sin alinear los demás
+total = sumar(precio, iva,
+    descuento)
+
+# Los parámetros se confunden con el cuerpo
+def sumar(
+    precio, iva,
+    descuento):
+    return precio + iva - descuento
+```
+
+  </Tab>
+</Tabs>
+
+## Longitud de línea
+
+| Qué | Máximo |
+| --- | --- |
+| Código | 79 caracteres |
+| Comentarios y docstrings | 72 |
+| Código, si el equipo lo acuerda | hasta 99, con comentarios y docstrings a 72 |
+
+Para partir una línea, usa los paréntesis, corchetes o llaves antes que la barra `\`. En código nuevo se sugiere cortar **antes** del operador. Cortar después también se permite si eres coherente.
+
+```python title="Así sí"
+neto = (sueldo
+        + dividendos
+        - retenciones)
+```
+
+## Líneas en blanco
+
+- **Dos** alrededor de las funciones y clases de nivel superior.
+- **Una** alrededor de los métodos de una clase.
+- Dentro de una función, pocas y para separar pasos.
+
+## Orden del archivo e imports
+
+```python title="caja.py"
+"""Qué hace el módulo."""
+from __future__ import annotations
+
+__all__ = ['Caja']
+__version__ = '1.0'
+
+import os
+from math import ceil, pi
+
+import requests
+
+from mi_app import ventas
+
+IVA = 0.21
+
+
+class Caja:
+    """Una caja de la tienda."""
+```
+
+- Un módulo por línea: `import os` y `import sys`, no `import sys, os`. Sí vale `from math import ceil, pi`.
+- Tres grupos con una línea en blanco entre ellos: **biblioteca estándar, terceros y propios**.
+- Mejor absolutos. Los relativos explícitos (`from . import ventas`) también son aceptables.
+- Evita `from modulo import *`: no se sabe qué nombres entran.
+- `__all__`, `__version__` y similares van tras el docstring y antes de los imports, salvo los de `__future__`.
+
+La codificación del archivo es UTF-8, sin declararla (el PEP lo exige para el código de Python).
+
+## Comillas y coma final
+
+- Comillas simples o dobles: el PEP **no recomienda ninguna**. Elige una y sé constante. Si el texto lleva una, usa la otra para no poner barras.
+- Las triples, siempre dobles: `"""`.
+- La tupla de un elemento necesita la coma, y se recomienda con paréntesis: `(1,)`.
+- En listas que van a crecer, un elemento por línea, coma en todos y el cierre en otra línea. Con el cierre en la misma línea, sin coma final.
+
+## Espacios
+
+| Regla | Así sí | Así no |
+| --- | --- | --- |
+| Sin espacio por dentro de los paréntesis | `f(a[1])` | `f( a[ 1 ] )` |
+| Sin espacio entre la coma final y el cierre | `(0,)` | `(0, )` |
+| Sin espacio antes de coma, punto y coma o dos puntos | `print(x, y)` | `print(x , y)` |
+| Sin espacio antes de llamar o indexar | `f(1)`, `d['k']` | `f (1)`, `d ['k']` |
+| Uno a cada lado de asignaciones, comparaciones y booleanos | `i += 1` | `i +=1` |
+| Sin alinear en columna | `x = 1` | `x     = 1` |
+| Con prioridades distintas, en el operador menos prioritario | `x*2 - 1` | `x * 2 - 1` |
+| Los dos puntos de una rebanada, igual a ambos lados | `v[a+1 : b+1]` | `v[1: 9]` |
+| Valor por defecto o argumento con nombre, sin espacios | `def f(a, b=0)` | `def f(a, b = 0)` |
+| Valor por defecto **con anotación**, con espacios | `def f(a: int = 0)` | `def f(a: int=0)` |
+| Flecha de retorno con espacios | `def f() -> int` | `def f()->int` |
+| Anotación: espacio después de los dos puntos y no antes | `codigo: int` | `codigo:int` |
+
+Evita los espacios al final de la línea y poner varias instrucciones en una sola línea.
+
+## Nombres
+
+| Qué | Estilo | Ejemplo |
+| --- | --- | --- |
+| Módulo | Minúsculas y corto, con `_` si ayuda | `mi_modulo` |
+| Paquete | Minúsculas y corto, mejor sin `_` | `mipaquete` |
+| Clase | CapWords | `FacturaVenta` |
+| Excepción que es un error | CapWords acabado en Error | `StockError` |
+| Función, método y variable | snake_case | `calcular_iva` |
+| Constante | MAYÚSCULAS con `_` | `IVA_GENERAL` |
+| Variable de tipo | CapWords corto | `T`, `AnyStr` |
+| Primer argumento | de instancia / de clase | `self` / `cls` |
+
+En las siglas, todo en mayúscula: `HTTPServerError`. No uses `l`, `O` ni `I` como nombre de variable, porque se confunden con 1 y 0.
+
+| Guiones bajos | Significado |
+| --- | --- |
+| `_nombre` | Uso interno |
+| `nombre_` | Evita chocar con una palabra reservada, como `class_` |
+| `__nombre` | *Name mangling*: en la clase `Foo` pasa a ser `_Foo__nombre` |
+| `__nombre__` | Mágico: usa los documentados y no inventes otros |
+
+## Comentarios y docstrings
+
+- Un comentario que contradice al código es peor que no tenerlo: mantenlos al día.
+- Frases completas. El PEP pide escribirlos **en inglés**, salvo que estés seguro de que solo los leerá gente de tu idioma.
+- **De bloque:** a la altura del código, con `#` y un espacio.
+- **En línea:** con moderación, separados por dos espacios como mínimo y sin decir lo obvio.
+- **Docstrings:** en módulos, funciones, clases y métodos públicos. En los de varias líneas, el cierre va en su propia línea.
+
+## Recomendaciones de programación
+
+| Para | Así sí | Así no |
+| --- | --- | --- |
+| Comparar con None | `if x is not None:` | `if not x is None:` |
+| Comprobar un booleano | `if activo:` | `if activo == True:` |
+| Saber si una secuencia está vacía | `if not lista:` | `if not len(lista):` |
+| Comprobar el tipo | `isinstance(n, int)` | `type(n) is type(1)` |
+| Comprobar un prefijo | `s.startswith('ab')` | `s[:2] == 'ab'` |
+| Función con nombre | `def f(x): return 2*x` | `f = lambda x: 2*x` |
+
+- **Excepciones:** captura las concretas. Un `except:` a secas captura también `KeyboardInterrupt` y `SystemExit`. Hereda de `Exception`.
+- **`try` mínimo:** lo que no pueda dar ese error va en el `else`.
+- **Recursos:** ciérralos con `with`.
+- **`return` coherente:** o todos devuelven una expresión o ninguno. Si alguno la devuelve, escribe `return None` en los demás.
+- **`finally`:** evita `return`, `break` y `continue` que salgan de él, porque cancelan la excepción en curso.
+- **Textos:** si importa el rendimiento, une muchos con `''.join()`.
+- **API:** declara lo público con `__all__`. Si dudas, hazlo no público.
+
+```python title="Así sí"
+try:
+    valor = datos[clave]
+except KeyError:
+    valor = None
+else:
+    procesar(valor)
+```
+
+## Practica
+
+<CompletarCodigo
+  titulo="Nombres y espacios"
+  lenguaje="python"
+  codigo={`class [[FacturaVenta]]:  # factura venta
+
+    def calcular_total([[self]], base: float = 0):
+        if base is [[None]]:
+            return None
+        return base * 2`}
+/>
+
+<Quiz titulo="Test: PEP 8">
+  <Pregunta enunciado="¿Cuántos espacios lleva cada nivel de indentación?">
+    <Opcion>2</Opcion>
+    <Opcion correcta>4</Opcion>
+    <Opcion>8</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="¿Cuál es correcto según el PEP 8?" explicacion="Con prioridades distintas, el espacio va en el operador de menor prioridad.">
+    <Opcion correcta>`x = x*2 - 1`</Opcion>
+    <Opcion>`x=x*2-1`</Opcion>
+    <Opcion>`x = x * 2 - 1`</Opcion>
+  </Pregunta>
+  <Pregunta tipo="vf" enunciado="El PEP 8 obliga a usar comillas simples." respuesta={false} explicacion="No recomienda ninguna. Solo fija las dobles en las triples." />
+  <Pregunta enunciado="¿Qué orden de imports es el correcto?">
+    <Opcion>Propios, terceros, estándar</Opcion>
+    <Opcion correcta>Estándar, terceros, propios</Opcion>
+    <Opcion>Terceros, estándar, propios</Opcion>
+  </Pregunta>
+  <Pregunta enunciado="¿Cómo se escribe un valor por defecto con anotación?" explicacion="Sin anotación no lleva espacios. Con anotación, sí.">
+    <Opcion>`def f(a: int=0)`</Opcion>
+    <Opcion correcta>`def f(a: int = 0)`</Opcion>
+    <Opcion>`def f(a:int = 0)`</Opcion>
+  </Pregunta>
+  <Pregunta tipo="texto" enunciado="¿Cuántos caracteres como máximo tiene una línea de código, si el equipo no acuerda otra cosa?" respuesta="79" />
+</Quiz>
+
+<Flashcards titulo="Repaso: PEP 8">
+  <Tarjeta frente="Líneas en blanco entre clases y entre métodos">Dos entre clases o funciones de nivel superior y una entre métodos.</Tarjeta>
+  <Tarjeta frente="Estilo de una constante">MAYÚSCULAS con guiones bajos: `IVA_GENERAL`.</Tarjeta>
+  <Tarjeta frente="¿Cómo se compara con None?">Con `is` o `is not`, nunca con `==` o `!=`.</Tarjeta>
+  <Tarjeta frente="¿Dónde se corta una operación larga?">Antes del operador, en código nuevo.</Tarjeta>
+  <Tarjeta frente="¿Por qué no un `except:` a secas?">Captura también `KeyboardInterrupt` y `SystemExit`, y oculta otros fallos.</Tarjeta>
+</Flashcards>
+
+## Ejercicios
+
+<Ejercicio titulo="Arregla el código" dificultad="media">
+  Reescribe este código para que cumpla el PEP 8 sin cambiar lo que hace con una lista:
+
+```python
+import sys, os
+class caja_tienda:
+    def Total(self, Precios, iva = 0.21):
+        if len(Precios)==0: return
+        return sum( Precios )*(1+iva)
+```
+
+  <Pista>Mira los imports, los nombres, los espacios y las líneas en blanco.</Pista>
+  <Pista>Hay un `return` sin valor y otro con valor.</Pista>
+
+  <Solucion>
+
+```python
+"""Caja de una tienda."""
+
+import os
+import sys
+
+
+class CajaTienda:
+    """Una caja que suma precios."""
+
+    def total(self, precios, iva=0.21):
+        """Devuelve el total con IVA o None si no hay precios."""
+        if not precios:
+            return None
+        return sum(precios) * (1+iva)
+```
+
+Si además no usas `os` ni `sys`, puedes quitarlos. El PEP 8 no habla de eso, pero los linters avisan.
+
+  </Solucion>
+</Ejercicio>
+
+<MarcarCompletado />

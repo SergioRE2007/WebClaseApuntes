@@ -93,6 +93,7 @@
 /* ---------- Base ---------- */
 html {
   scrollbar-gutter: stable;
+  scrollbar-color: color-mix(in srgb, var(--color-fd-muted-foreground) 55%, transparent) var(--color-fd-background);
   -webkit-text-size-adjust: 100%;
 }
 

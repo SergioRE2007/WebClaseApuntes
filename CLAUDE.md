@@ -98,6 +98,12 @@ proxy.ts                   ← refresca la sesión, protege rutas y redirige al 
 
 Estilo de documentación limpia y minimalista: fondo blanco o casi negro, un solo color de acento, buena tipografía y bordes de 1px. **No uses** degradados, brillos, glassmorphism, sombras de color, iconos en cajitas de color, rejillas "bento", etiquetas encima de los títulos, eslóganes de marketing ni emojis. Usa los tokens de Fumadocs (`bg-fd-background`, `text-fd-muted-foreground`, `bg-fd-primary`…) para que el modo oscuro funcione solo. Todo debe verse bien en móvil.
 
+### Apariencia personalizable
+
+- Cada persona elige tema y colores en el panel de Apariencia (icono de paleta del menú). Se guarda en su navegador (`dam:apariencia`), con un tema para el modo claro y otro para el oscuro.
+- `lib/apariencia.ts` tiene los temas y deriva todas las variables de tres colores, ajustando el contraste a 4,5 como mínimo. Para añadir un tema basta con una línea en `TEMAS`. El estado y el panel están en `components/apariencia/`.
+- El CSS va dentro de `@media screen` para no afectar a la impresión, y un script en `app/layout.tsx` lo aplica antes de pintar. No uses colores fijos: se verían mal en algunos temas.
+
 ## Convenciones
 
 - Toda la interfaz va en español de España y tratando de tú.

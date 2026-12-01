@@ -1,5 +1,6 @@
 import type { BaseLayoutProps } from 'fumadocs-ui/layouts/shared';
 import { BookOpen, Upload } from 'lucide-react';
+import { SelectorTema } from '@/components/apariencia/selector';
 import { Logo } from '@/components/layout/logo';
 import { UserMenu } from '@/components/layout/user-menu';
 import { docsRoute } from './shared';
@@ -11,6 +12,7 @@ import { docsRoute } from './shared';
  */
 export function baseOptions(): BaseLayoutProps {
   return {
+    slots: { themeSwitch: SelectorTema },
     nav: {
       title: <Logo />,
       url: '/',

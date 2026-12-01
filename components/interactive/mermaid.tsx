@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useTheme } from 'next-themes';
 import { motion } from 'motion/react';
 import { AlertTriangle, Maximize2, X } from 'lucide-react';
+import { EVENTO } from '@/lib/apariencia';
 import { cn } from '@/lib/cn';
 
 export interface MermaidProps {
@@ -38,6 +39,35 @@ function desindentar(texto: string) {
   return lineas.map((l) => l.slice(Number.isFinite(sangria) ? sangria : 0)).join('\n');
 }
 
+/** Los colores salen del tema activo, incluido el personalizado de cada alumno. */
+function coloresDelTema(oscuro: boolean) {
+  const css = getComputedStyle(document.documentElement);
+  const v = (n: string) => css.getPropertyValue(`--color-fd-${n}`).trim();
+  const fondo = v('background');
+  const texto = v('foreground');
+  const suave = v('muted');
+  const borde = v('border');
+  const linea = v('muted-foreground');
+  return {
+    darkMode: oscuro,
+    background: fondo,
+    primaryColor: fondo,
+    secondaryColor: suave,
+    tertiaryColor: suave,
+    primaryBorderColor: linea,
+    secondaryBorderColor: linea,
+    tertiaryBorderColor: linea,
+    lineColor: linea,
+    primaryTextColor: texto,
+    secondaryTextColor: texto,
+    tertiaryTextColor: texto,
+    textColor: texto,
+    edgeLabelBackground: fondo,
+    clusterBkg: suave,
+    clusterBorder: borde,
+  };
+}
+
 export function Mermaid({ chart, titulo, className }: MermaidProps) {
   const idBase = useId().replace(/[^a-zA-Z0-9]/g, '');
   const { resolvedTheme } = useTheme();
@@ -46,6 +76,21 @@ export function Mermaid({ chart, titulo, className }: MermaidProps) {
   const [ampliado, setAmpliado] = useState(false);
   const botonAmpliar = useRef<HTMLButtonElement>(null);
   const abiertoAntes = useRef(false);
+  const [version, setVersion] = useState(0);
+
+  // Al cambiar la apariencia se redibuja, con un respiro para no hacerlo en cada paso del selector de color.
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout>;
+    const alCambiar = () => {
+      clearTimeout(t);
+      t = setTimeout(() => setVersion((n) => n + 1), 200);
+    };
+    window.addEventListener(EVENTO, alCambiar);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener(EVENTO, alCambiar);
+    };
+  }, []);
 
   useEffect(() => {
     let cancelado = false;
@@ -66,42 +111,7 @@ export function Mermaid({ chart, titulo, className }: MermaidProps) {
           '.edgeLabel,.edgeLabel p{color:currentColor}',
         themeVariables: {
           fontSize: '14px',
-          ...(oscuro
-            ? {
-                darkMode: true,
-                background: '#0a0a0b',
-                primaryColor: '#0a0a0b',
-                secondaryColor: '#18181b',
-                tertiaryColor: '#111113',
-                primaryBorderColor: '#3f3f46',
-                secondaryBorderColor: '#3f3f46',
-                tertiaryBorderColor: '#3f3f46',
-                lineColor: '#a1a1aa',
-                primaryTextColor: '#ededef',
-                secondaryTextColor: '#ededef',
-                tertiaryTextColor: '#ededef',
-                textColor: '#ededef',
-                edgeLabelBackground: '#0a0a0b',
-                clusterBkg: '#111113',
-                clusterBorder: '#3f3f46',
-              }
-            : {
-                background: '#ffffff',
-                primaryColor: '#ffffff',
-                secondaryColor: '#f4f4f5',
-                tertiaryColor: '#fafafa',
-                primaryBorderColor: '#d4d4d8',
-                secondaryBorderColor: '#d4d4d8',
-                tertiaryBorderColor: '#d4d4d8',
-                lineColor: '#71717a',
-                primaryTextColor: '#18181b',
-                secondaryTextColor: '#18181b',
-                tertiaryTextColor: '#18181b',
-                textColor: '#18181b',
-                edgeLabelBackground: '#ffffff',
-                clusterBkg: '#fafafa',
-                clusterBorder: '#d4d4d8',
-              }),
+          ...coloresDelTema(oscuro),
         },
       });
       const id = `mermaid-${idBase}-${Math.random().toString(36).slice(2, 8)}`;
@@ -127,7 +137,7 @@ export function Mermaid({ chart, titulo, className }: MermaidProps) {
     return () => {
       cancelado = true;
     };
-  }, [chart, resolvedTheme, idBase]);
+  }, [chart, resolvedTheme, idBase, version]);
 
   useEffect(() => {
     if (!ampliado) {

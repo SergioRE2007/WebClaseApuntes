@@ -1,8 +1,10 @@
 import type { Metadata, Viewport } from 'next';
-import { Geist, Geist_Mono } from 'next/font/google';
+import { Atkinson_Hyperlegible, Geist, Geist_Mono } from 'next/font/google';
 import { RootProvider } from 'fumadocs-ui/provider/next';
 import { Toaster } from 'sonner';
+import { PanelApariencia } from '@/components/apariencia/panel';
 import { ChatWidget } from '@/components/chat/chat-widget';
+import { SCRIPT_INICIAL } from '@/lib/apariencia';
 import { env } from '@/lib/env';
 import { appName } from '@/lib/shared';
 import { cn } from '@/lib/cn';
@@ -10,6 +12,14 @@ import './global.css';
 
 const geistSans = Geist({ subsets: ['latin'], variable: '--font-geist-sans', display: 'swap' });
 const geistMono = Geist_Mono({ subsets: ['latin'], variable: '--font-geist-mono', display: 'swap' });
+// Solo se descarga si alguien elige la letra «Muy legible».
+const legible = Atkinson_Hyperlegible({
+  subsets: ['latin'],
+  weight: ['400', '700'],
+  variable: '--font-legible',
+  display: 'swap',
+  preload: false,
+});
 
 const descripcion =
   'Apuntes de DAM (Desarrollo de Aplicaciones Multiplataforma) con ejercicios, tests y un tutor para resolver dudas.';
@@ -88,11 +98,13 @@ const traducciones: Record<string, string> = {
 
 export default function Layout({ children }: LayoutProps<'/'>) {
   return (
-    <html lang="es" className={cn(geistSans.variable, geistMono.variable)} suppressHydrationWarning>
+    <html lang="es" className={cn(geistSans.variable, geistMono.variable, legible.variable)} suppressHydrationWarning>
       <body className="flex min-h-dvh flex-col font-sans">
+        <script dangerouslySetInnerHTML={{ __html: SCRIPT_INICIAL }} />
         <RootProvider i18n={{ locale: 'es', translations: traducciones }}>
           {children}
           <ChatWidget />
+          <PanelApariencia />
           <Toaster position="top-center" closeButton />
         </RootProvider>
       </body>

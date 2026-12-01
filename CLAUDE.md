@@ -8,7 +8,7 @@ Producción: https://web-clase-apuntes.vercel.app
 
 - **Rama de producción: `claude/focused-ritchie-lt6oij`.** Trabaja en ella o en una rama nueva que salga de ella. `wip/apuntes-curso-2dam` ya está fusionada entera y no tiene nada pendiente.
 - **Publicado:**
-  - Los apuntes de 2º DAM (108 páginas contando las de Kotlin que hay en la rama `apuntes/kotlin-noviembre`, sin publicar hasta fusionarla) en 5 asignaturas, con demos en `components/temas/<bloque>/`. 1º DAM se quitó porque ya no sirve.
+  - Los apuntes de 2º DAM (108 páginas, con Kotlin hasta la clase del 30/11) en 5 asignaturas, con demos en `components/temas/<bloque>/`. 1º DAM se quitó porque ya no sirve.
   - La portada con los módulos en tarjetas.
   - El Tutor IA con herramientas (ver más abajo).
   - El login arreglado (ver "Login por correo" más abajo). Los compañeros ya están entrando.
